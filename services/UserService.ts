@@ -1,0 +1,63 @@
+import { User } from "@/types/types";
+import {
+    getUsers,
+    getUserById,
+    getUserByEmail,
+    updateUser,
+    deleteUser,
+    getCurrentUser,
+    createUser
+} from "@/actions/user";
+
+class UserService {
+    async getAllUsers(): Promise<User[]> {
+        return await getUsers();
+    }
+
+    async getUserById(id: string): Promise<User | null> {
+        return await getUserById(id);
+    }
+
+    async getUserByEmail(email: string): Promise<User | null> {
+        return await getUserByEmail(email);
+    }
+
+    async createUser(userData: Omit<User, "id" | "createdAt">): Promise<User> {
+        return await createUser({
+            ...userData,
+            image: userData.avatar,
+        });
+    }
+
+    async updateUser(id: string, updates: Partial<User>): Promise<User | null> {
+        // Map partial updates to the expected format in server action
+        const result = await updateUser(id, {
+            name: updates.name,
+            jobTitle: updates.jobTitle,
+            image: updates.avatar,
+        });
+        return result || null;
+    }
+
+    async deleteUser(id: string): Promise<boolean> {
+        try {
+            await deleteUser(id);
+            return true;
+        } catch (error) {
+            console.error("Failed to delete user:", error);
+            return false;
+        }
+    }
+
+    async getCurrentUser(): Promise<User | null> {
+        return await getCurrentUser();
+    }
+
+    // Deprecated or mapped methods
+    async logout(): Promise<void> {
+        // Logout is handled by auth.ts signOut
+        console.warn("UserService.logout is deprecated. Use signOut from auth.ts");
+    }
+}
+
+export const userService = new UserService();

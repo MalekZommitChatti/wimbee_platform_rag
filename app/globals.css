@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+
+  --color-border: var(--border);
+  --color-input: var(--input);
+
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+:root {
+  --background: #fafaf9;
+  /* Warm off-white */
+  --foreground: #0a0a0a;
+  /* Deep black from logo */
+
+  --primary: #0a0a0a;
+  /* Black from logo */
+  --primary-foreground: #ffffff;
+
+  --secondary: #e7e5e4;
+  /* Warm light gray */
+  --secondary-foreground: #292524;
+  /* Warm dark gray */
+
+  --muted: #f5f5f4;
+  /* Warm muted background */
+  --muted-foreground: #78716c;
+  /* Warm gray */
+
+  --accent: #a69b8f;
+  /* Taupe from logo W */
+  --accent-foreground: #ffffff;
+
+  --card: #ffffff;
+  --card-foreground: #0a0a0a;
+
+  --border: #e7e5e4;
+  /* Warm border */
+  --input: #e7e5e4;
+
+  --radius: 0.75rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1c1917;
+    /* Warm dark background */
+    --foreground: #fafaf9;
+    /* Warm off-white */
+
+    --primary: #fafaf9;
+    /* Light text in dark mode */
+    --primary-foreground: #0a0a0a;
+
+    --secondary: #292524;
+    /* Warm dark gray */
+    --secondary-foreground: #fafaf9;
+    /* Warm off-white */
+
+    --muted: #262626;
+    /* Warm muted dark */
+    --muted-foreground: #a8a29e;
+    /* Warm medium gray */
+
+    --accent: #b5aa9d;
+    /* Lighter taupe for dark mode */
+    --accent-foreground: #0a0a0a;
+
+    --card: #262626;
+    /* Warm card background */
+    --card-foreground: #fafaf9;
+
+    --border: #3f3f46;
+    /* Warm border */
+    --input: #3f3f46;
+  }
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--muted-foreground);
+  border-radius: 4px;
+  opacity: 0.5;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--foreground);
+}
+
+/* Responsive utilities */
+@media (max-width: 640px) {
+  html {
+    font-size: 14px;
+  }
+}
+
+/* Touch-friendly tap highlights */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Smooth scrolling */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Better mobile text rendering */
+@media (max-width: 1024px) {
+  body {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+}
