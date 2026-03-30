@@ -17,12 +17,35 @@ export class AIService {
     }
 
     async generatePostFromLink(url: string): Promise<string> {
-        const prompt = `Please create a professional and engaging social media post based on this link: ${url}. The post should be formatted for WimSocialBee (a professional social network).`;
+        const prompt = `Act as a professional social media manager. Create a high-engagement social media post based on the content of this link: ${url}. 
+        
+        The post MUST follow this structure:
+        1. A powerful hook/headline (using emojis).
+        2. 2-3 short, impactful paragraphs summarizing the key value.
+        3. A clear call to action.
+        4. 3-5 relevant hashtags.
+
+        STRICT RULES:
+        - Do NOT include labels like "**Headline:**", "**Post Body:**", or "Hashtags:".
+        - Do NOT use markdown headers like "###" or "##".
+        - The tone should be professional yet energetic.
+        - Return ONLY the final post content itself.`;
         return this.callAI(prompt);
     }
 
     async optimizePost(content: string): Promise<string> {
-        const prompt = `Please optimize this social media post for better engagement and professional tone, while keeping the original meaning. Make it concise and impactful. Return ONLY the optimized text.\n\nOriginal post content: "${content}"`;
+        const prompt = `Act as a professional editor. Optimize the following social media post for maximum engagement, clarity, and professional impact. 
+        
+        IMPROVEMENTS NEEDED:
+        - Enhance the hook to be more "scrol-stopping".
+        - Use better spacing and bullet points if appropriate.
+        - Ensure a perfect professional tone.
+        - Remove any meta-labels like "Section:" or "Update:".
+
+        Original post to optimize:
+        "${content}"
+
+        Return ONLY the final optimized text ready to be posted.`;
         return this.callAI(prompt);
     }
 }
