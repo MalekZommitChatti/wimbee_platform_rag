@@ -3,6 +3,7 @@
 import { supabase } from "@/lib/supabase";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
+import { notifyAllUsers } from "./notification";
 
 export async function getPrompts() {
     const { data: prompts, error } = await supabase
@@ -42,31 +43,42 @@ export async function createPrompt(data: {
     category: string;
     tags: string;
 }) {
-    const session = await auth();
-    if (!session?.user?.email) throw new Error("Not authenticated");
+    try {
+        const session = await auth();
+        if (!session?.user?.email) throw new Error("Not authenticated");
 
-    const { data: user, error: uError } = await supabase
-        .from('User')
-        .select('id')
-        .eq('email', session.user.email)
-        .single();
+        const { data: user, error: uError } = await supabase
+            .from('User')
+            .select('id')
+            .eq('email', session.user.email)
+            .single();
 
-    if (uError || !user) throw new Error("User not found");
+        if (uError || !user) throw new Error("User not found");
 
-    const { data: prompt, error } = await supabase
-        .from('Prompt')
-        .insert({
-            ...data,
-            authorId: user.id,
-            updatedAt: new Date().toISOString()
-        })
-        .select()
-        .single();
+        const { data: prompt, error } = await supabase
+            .from('Prompt')
+            .insert({
+                id: crypto.randomUUID(),
+                ...data,
+                authorId: user.id,
+                updatedAt: new Date().toISOString()
+            })
+            .select()
+            .single();
 
-    if (error) throw new Error(error.message);
+        if (error) {
+            console.error("[CREATE_PROMPT_ERROR]", error);
+            throw new Error(error.message);
+        }
 
-    revalidatePath("/prompts");
-    return prompt;
+        // Notify all users about the new prompt
+        await notifyAllUsers("prompt", `New AI Prompt available: ${data.title}`);
+
+        revalidatePath("/prompts");
+        return prompt;
+    } catch (err: any) {
+        throw new Error(err.message || "Failed to create prompt");
+    }
 }
 
 export async function updatePrompt(id: string, data: Partial<{

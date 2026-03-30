@@ -3,6 +3,7 @@
 import { supabase } from "@/lib/supabase";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
+import { notifyAllUsers, createNotification } from "./notification";
 
 export async function getPosts() {
     const session = await auth();
@@ -67,6 +68,9 @@ export async function createPost(content: string, image?: string) {
         .single();
 
     if (error) throw new Error(error.message);
+
+    // Notify all users about the new post
+    await notifyAllUsers("post", `${session.user.name} shared a new post: "${content.substring(0, 50)}..."`);
 
     revalidatePath("/");
     return post;
@@ -134,7 +138,15 @@ export async function toggleLike(postId: string) {
     if (!session?.user) throw new Error("Not authenticated");
 
     const userId = (session.user as any).id;
-    console.log(`[TOGGLE_LIKE] Post: ${postId}, User: ${userId}`);
+    
+    // Fetch post to get authorId
+    const { data: post, error: postError } = await supabase
+        .from('Post')
+        .select('authorId, content')
+        .eq('id', postId)
+        .single();
+
+    if (postError || !post) throw new Error("Post not found");
 
     const { data: existing, error: eError } = await supabase
         .from('Like')
@@ -143,31 +155,23 @@ export async function toggleLike(postId: string) {
         .eq('userId', userId)
         .single();
 
-    if (eError && eError.code !== 'PGRST116') { // PGRST116 is "not found"
-        console.error("[TOGGLE_LIKE] Fetch error:", eError);
-    }
-
     if (existing) {
-        console.log("[TOGGLE_LIKE] Deleting existing like:", existing.id);
-        const { error } = await supabase
+        await supabase
             .from('Like')
             .delete()
             .eq('id', existing.id);
-        if (error) console.error("[TOGGLE_LIKE] Delete error:", error);
     } else {
-        console.log("[TOGGLE_LIKE] Creating new like...");
-        const { error } = await supabase
+        await supabase
             .from('Like')
             .insert({ id: crypto.randomUUID(), postId, userId });
-        if (error) {
-            console.error("[TOGGLE_LIKE] Insert error (userId):", error);
-            // Try authorId if userId fails?
-            if (error.message.includes("userId")) {
-                const { error: error2 } = await supabase
-                    .from('Like')
-                    .insert({ id: crypto.randomUUID(), postId, authorId: userId });
-                if (error2) console.error("[TOGGLE_LIKE] Insert error (authorId):", error2);
-            }
+        
+        // Notify author (if not self)
+        if (post.authorId !== userId) {
+            await createNotification(
+                post.authorId,
+                "like",
+                `${session.user.name} liked your post: "${post.content.substring(0, 30)}..."`
+            );
         }
     }
 
@@ -178,12 +182,23 @@ export async function addComment(postId: string, content: string) {
     const session = await auth();
     if (!session?.user) throw new Error("Not authenticated");
 
+    const userId = (session.user as any).id;
+
+    // Fetch post to get authorId
+    const { data: post, error: postError } = await supabase
+        .from('Post')
+        .select('authorId, content')
+        .eq('id', postId)
+        .single();
+
+    if (postError || !post) throw new Error("Post not found");
+
     const { data, error } = await supabase
         .from('Comment')
         .insert({
             id: crypto.randomUUID(),
             postId,
-            authorId: (session.user as any).id,
+            authorId: userId,
             content,
             updatedAt: new Date().toISOString()
         })
@@ -191,6 +206,15 @@ export async function addComment(postId: string, content: string) {
         .single();
 
     if (error) throw new Error(error.message);
+
+    // Notify author (if not self)
+    if (post.authorId !== userId) {
+        await createNotification(
+            post.authorId,
+            "comment",
+            `${session.user.name} commented on your post: "${content.substring(0, 30)}..."`
+        );
+    }
 
     revalidatePath("/");
     return data;

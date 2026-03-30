@@ -1,7 +1,9 @@
 "use server"
 
 import { supabase } from "@/lib/supabase";
+import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
+import { notifyAllUsers } from "./notification";
 
 export async function getTools() {
     const { data: tools, error } = await supabase
@@ -13,7 +15,6 @@ export async function getTools() {
     const allTools = tools || [];
 
     // Filter tools based on user category restrictions
-    const { auth } = await import("@/auth");
     const session = await auth();
 
     if (session?.user && (session.user as any).role === "user") {
@@ -38,19 +39,30 @@ export async function createTool(data: {
     href: string;
     iconName: string;
 }) {
-    const { data: tool, error } = await supabase
-        .from('AITool')
-        .insert({
-            ...data,
-            updatedAt: new Date().toISOString()
-        })
-        .select()
-        .single();
+    try {
+        const { data: tool, error } = await supabase
+            .from('AITool')
+            .insert({
+                id: data.id || crypto.randomUUID(),
+                ...data,
+                updatedAt: new Date().toISOString()
+            })
+            .select()
+            .single();
+            
+        if (error) {
+            console.error("[CREATE_TOOL_ERROR]", error);
+            throw new Error(error.message);
+        }
         
-    if (error) throw new Error(error.message);
-    
-    revalidatePath("/ai-tools");
-    return tool;
+        // Notify all users about the new AI tool
+        await notifyAllUsers("tool", `A new AI tool was added: ${data.name}`);
+
+        revalidatePath("/ai-tools");
+        return tool;
+    } catch (err: any) {
+        throw new Error(err.message || "Failed to create tool");
+    }
 }
 
 export async function updateTool(id: string, data: Partial<{

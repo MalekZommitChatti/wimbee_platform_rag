@@ -66,6 +66,13 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
         await loadNotifications();
     };
 
+    const handleMarkRead = async (id: string) => {
+        await notificationService.markAsRead(id);
+        // Optimistic update of local state
+        setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
+        setShowNotifications(false);
+    };
+
     const handleSearch = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const query = e.target.value;
         setSearchQuery(query);
@@ -193,9 +200,10 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
                         )}
                     </button>
                     {showNotifications && (
-                        <NotificationDropdown
+                         <NotificationDropdown
                             notifications={notifications}
                             onMarkAllRead={handleMarkAllRead}
+                            onMarkRead={handleMarkRead}
                         />
                     )}
                 </div>
