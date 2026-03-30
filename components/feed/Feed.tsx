@@ -20,14 +20,14 @@ export function Feed() {
         setPosts(loadedPosts);
     };
 
-    const handlePostCreated = async (content: string) => {
+    const handlePostCreated = async (content: string, image?: string) => {
         if (!currentUser) return;
 
         await postService.createPost(content, {
             name: currentUser.name,
             role: currentUser.jobTitle || "Employee",
             avatar: currentUser.avatar,
-        });
+        }, image);
         await loadPosts();
     };
 

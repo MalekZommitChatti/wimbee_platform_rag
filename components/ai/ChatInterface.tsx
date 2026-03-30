@@ -1,33 +1,83 @@
 "use client";
 
-import { useState } from "react";
-import { Send, Bot, User, RefreshCw, Copy, ThumbsUp, ThumbsDown } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { 
+    Send, 
+    Bot, 
+    User, 
+    RefreshCw, 
+    Copy, 
+    ThumbsUp, 
+    ThumbsDown, 
+    Sparkles, 
+    Plus, 
+    Wrench, 
+    Mic, 
+    Image as ImageIcon, 
+    Music, 
+    PenTool, 
+    GraduationCap, 
+    Sun,
+    ChevronDown,
+    Zap,
+    Share2,
+    MoreHorizontal,
+    Search
+} from "lucide-react";
+import { useSession } from "next-auth/react";
 
-const MOCK_MESSAGES = [
-    {
-        id: 1,
-        role: "assistant",
-        content: "Hello! I'm your WimSocialBee AI assistant. How can I help you be more productive today?",
-    },
+const SUGGESTIONS = [
+    { label: "Créer une image", icon: ImageIcon, color: "text-blue-400" },
+    { label: "Créer de la musique", icon: Music, color: "text-pink-400" },
+    { label: "Rédiger", icon: PenTool, color: "text-orange-400" },
+    { label: "Aide-moi à apprendre", icon: GraduationCap, color: "text-green-400" },
 ];
 
 export function ChatInterface() {
-    const [messages, setMessages] = useState(MOCK_MESSAGES);
+    const { data: session } = useSession();
+    const [messages, setMessages] = useState<any[]>([]);
     const [input, setInput] = useState("");
     const [isLoading, setIsLoading] = useState(false);
+    const messagesEndRef = useRef<HTMLDivElement>(null);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!input.trim()) return;
+    const userName = session?.user?.name?.split(" ")[0] || "";
+
+    const scrollToBottom = () => {
+        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    };
+
+    useEffect(() => {
+        scrollToBottom();
+    }, [messages, isLoading]);
+
+    // Auto-grow textarea
+    useEffect(() => {
+        if (textareaRef.current) {
+            textareaRef.current.style.height = "auto";
+            textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 200)}px`;
+        }
+    }, [input]);
+
+    const handleSubmit = async (e?: React.FormEvent, searchInput?: string) => {
+        if (e) e.preventDefault();
+        const finalInput = searchInput || input;
+        if (!finalInput.trim()) return;
 
         const userMessage = {
             id: messages.length + 1,
             role: "user",
-            content: input,
+            content: finalInput,
         };
 
         setMessages((prev) => [...prev, userMessage]);
         setInput("");
+        
+        // Reset textarea height
+        if (textareaRef.current) {
+            textareaRef.current.style.height = "auto";
+        }
+        
         setIsLoading(true);
 
         try {
@@ -47,7 +97,7 @@ export function ChatInterface() {
 
             const aiMessage = {
                 id: messages.length + 2,
-                role: "assistant", // Type assertion might be needed if types are strict
+                role: "assistant",
                 content: data.response,
             };
 
@@ -65,100 +115,180 @@ export function ChatInterface() {
         }
     };
 
+    const handleSuggestionClick = (label: string) => {
+        handleSubmit(undefined, label);
+    };
+
+    const isLandingState = messages.length === 0;
+
     return (
-        <div className="flex h-[calc(100vh-140px)] flex-col rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
-            <div className="border-b border-border bg-secondary/30 px-6 py-4 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500 text-white shadow-md shadow-blue-500/20">
-                        <Bot className="h-6 w-6" />
-                    </div>
-                    <div>
-                        <h2 className="font-semibold text-foreground">Smart Assistant</h2>
-                        <p className="text-xs text-muted-foreground">Powered by WimAI</p>
-                    </div>
-                </div>
-                <button className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors" title="Clear Chat">
-                    <RefreshCw className="h-5 w-5" />
-                </button>
+        <div className="flex h-full w-full flex-col bg-[#0a0a0a] text-foreground overflow-hidden relative font-sans">
+            {/* Header Title Placement */}
+            <div className="absolute top-0 left-0 right-0 h-16 flex items-center justify-center pointer-events-none z-10 transition-opacity duration-500">
+                {!isLandingState && (
+                    <span className="text-sm font-semibold text-muted-foreground/50 tracking-wider">
+                        Ready to Help With Your Needs
+                    </span>
+                )}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
-                {messages.map((message) => (
-                    <div
-                        key={message.id}
-                        className={`flex gap-4 ${message.role === "user" ? "flex-row-reverse" : ""
-                            }`}
-                    >
-                        <div
-                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ${message.role === "user"
-                                ? "bg-secondary border-border"
-                                : "bg-blue-500 text-white border-transparent"
-                                }`}
-                        >
-                            {message.role === "user" ? (
-                                <User className="h-5 w-5 text-muted-foreground" />
-                            ) : (
-                                <Bot className="h-5 w-5" />
-                            )}
+            <div className={`flex-1 overflow-y-auto px-4 md:px-6 pt-16 pb-40 space-y-12 scroll-smooth ${isLandingState ? 'flex flex-col items-center justify-center pt-0 pb-0' : 'flex flex-col items-center'}`}>
+                {isLandingState ? (
+                    <div className="w-full max-w-4xl px-4 animate-in fade-in slide-in-from-bottom-8 duration-1000">
+                        <div className="text-center space-y-6 mb-16">
+                            <div className="inline-flex items-center gap-3 text-3xl md:text-5xl font-medium tracking-tight">
+                                <Sparkles className="h-10 w-10 text-blue-500 animate-pulse" />
+                                <span className="bg-gradient-to-r from-blue-400 via-purple-500 to-pink-500 bg-clip-text text-transparent font-bold">
+                                    Bonjour {userName}
+                                </span>
+                            </div>
+                            <h1 className="text-5xl md:text-7xl font-bold tracking-tight text-white/95">
+                                Par où commencer ?
+                            </h1>
                         </div>
-                        <div
-                            className={`group relative max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${message.role === "user"
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-secondary/50 text-foreground border border-border"
-                                }`}
-                        >
-                            <p className="whitespace-pre-wrap">{message.content}</p>
 
-                            {message.role === "assistant" && (
-                                <div className="absolute -bottom-6 left-0 flex gap-2 opacity-0 transition-opacity group-hover:opacity-100">
-                                    <button className="rounded p-1 text-muted-foreground hover:text-foreground">
-                                        <Copy className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button className="rounded p-1 text-muted-foreground hover:text-foreground">
-                                        <ThumbsUp className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button className="rounded p-1 text-muted-foreground hover:text-foreground">
-                                        <ThumbsDown className="h-3.5 w-3.5" />
-                                    </button>
-                                </div>
-                            )}
+                        {/* Suggestions Bar */}
+                        <div className="flex flex-wrap items-center justify-center gap-4 mb-20 drop-shadow-2xl">
+                            {SUGGESTIONS.map((s) => (
+                                <button
+                                    key={s.label}
+                                    onClick={() => handleSuggestionClick(s.label)}
+                                    className="group flex items-center gap-3 px-8 py-4 rounded-full bg-[#1e1f20]/50 border border-white/5 hover:bg-[#1e1f20] hover:border-white/10 transition-all duration-300 hover:scale-105 active:scale-95 shadow-lg"
+                                >
+                                    <s.icon className={`h-5 w-5 ${s.color}`} />
+                                    <span className="text-base font-semibold text-muted-foreground group-hover:text-white transition-colors">{s.label}</span>
+                                </button>
+                            ))}
+                            <button 
+                                onClick={() => handleSubmit(undefined, "Donne du peps à ma journée")}
+                                className="flex items-center gap-3 px-8 py-4 rounded-full bg-[#1e1f20]/50 border border-white/5 hover:bg-[#1e1f20] hover:border-white/10 transition-all duration-300 hover:scale-105 active:scale-95 shadow-lg">
+                                <Sun className="h-5 w-5 text-yellow-500" />
+                                <span className="text-base font-semibold text-muted-foreground hover:text-white transition-colors tracking-tight">Donne du peps</span>
+                            </button>
                         </div>
                     </div>
-                ))}
-                {isLoading && (
-                    <div className="flex gap-4">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-500 text-white">
-                            <Bot className="h-5 w-5" />
-                        </div>
-                        <div className="flex items-center gap-1 rounded-2xl bg-secondary/50 px-4 py-3 border border-border">
-                            <span className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground/50"></span>
-                            <span className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground/50 delay-75"></span>
-                            <span className="h-2 w-2 animate-bounce rounded-full bg-muted-foreground/50 delay-150"></span>
-                        </div>
+                ) : (
+                    <div className="max-w-4xl w-full space-y-12 pb-10">
+                        {messages.map((message) => (
+                            <div
+                                key={message.id}
+                                className={`flex flex-col gap-3 w-full animate-in fade-in slide-in-from-bottom-6 duration-700 ${message.role === "user" ? "items-end" : "items-start"}`}
+                            >
+                                {message.role === "assistant" && (
+                                    <div className="flex gap-6 w-full group">
+                                        <div className="flex-shrink-0 mt-2">
+                                            <Sparkles className="h-6 w-6 text-blue-400 drop-shadow-[0_0_8px_rgba(96,165,250,0.5)]" />
+                                        </div>
+                                        <div className="flex-1 space-y-6">
+                                            <div className="text-[18px] leading-[1.8] text-white/90 font-normal whitespace-pre-wrap selection:bg-blue-500/30">
+                                                {message.content}
+                                            </div>
+                                            
+                                            {/* AI Actions */}
+                                            <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-300 ml-[-10px]">
+                                                <button className="p-2.5 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                                                    <ThumbsUp className="h-4.5 w-4.5" />
+                                                </button>
+                                                <button className="p-2.5 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                                                    <ThumbsDown className="h-4.5 w-4.5" />
+                                                </button>
+                                                <button className="p-2.5 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                                                    <Search className="h-4.5 w-4.5" />
+                                                </button>
+                                                <button className="p-2.5 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                                                    <Copy className="h-4.5 w-4.5" />
+                                                </button>
+                                                <button className="p-2.5 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                                                    <MoreHorizontal className="h-4.5 w-4.5" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {message.role === "user" && (
+                                    <div className="bg-[#1e1f20] text-white/95 px-8 py-4 rounded-[2rem] max-w-[85%] text-[17px] shadow-2xl border border-white/5 leading-relaxed">
+                                        {message.content}
+                                    </div>
+                                )}
+                            </div>
+                        ))}
+                        
+                        {isLoading && (
+                            <div className="flex gap-6 w-full animate-pulse">
+                                <div className="flex-shrink-0 mt-2">
+                                    <Sparkles className="h-6 w-6 text-blue-400 opacity-50" />
+                                </div>
+                                <div className="space-y-4 flex-1">
+                                    <div className="h-5 bg-white/5 rounded-full w-5/6"></div>
+                                    <div className="h-5 bg-white/5 rounded-full w-4/6"></div>
+                                    <div className="h-5 bg-white/5 rounded-full w-3/6"></div>
+                                </div>
+                            </div>
+                        )}
+                        <div ref={messagesEndRef} />
                     </div>
                 )}
             </div>
 
-            <div className="border-t border-border bg-card p-4">
-                <form onSubmit={handleSubmit} className="relative mx-auto max-w-3xl">
-                    <input
-                        type="text"
-                        value={input}
-                        onChange={(e) => setInput(e.target.value)}
-                        placeholder="Ask anything..."
-                        className="w-full rounded-xl border border-border bg-secondary/30 py-3 pl-4 pr-12 text-foreground placeholder-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                    <button
-                        type="submit"
-                        disabled={!input.trim() || isLoading}
-                        className="absolute right-2 top-1.5 rounded-lg bg-primary p-1.5 text-primary-foreground transition-all hover:bg-blue-600 disabled:opacity-50 disabled:hover:bg-primary"
-                    >
-                        <Send className="h-5 w-5" />
-                    </button>
-                </form>
-                <p className="mt-2 text-center text-xs text-muted-foreground">
-                    AI can make mistakes. Please verify important information.
-                </p>
+            {/* Fixed Bottom Central Input Area */}
+            <div className="absolute bottom-0 left-0 right-0 p-6 md:p-10 pointer-events-none">
+                <div className="max-w-4xl mx-auto pointer-events-auto relative">
+                    {/* Shadow/Glow effect behind input */}
+                    <div className="absolute inset-x-0 -top-20 h-20 bg-gradient-to-t from-[#0a0a0a] to-transparent pointer-events-none"></div>
+                    
+                    <div className="relative group">
+                        <div className="absolute -inset-0.5 bg-gradient-to-r from-blue-500/10 to-purple-600/10 rounded-[2.2rem] blur-xl opacity-0 group-focus-within:opacity-100 transition duration-1000"></div>
+                        <div className="relative flex flex-col rounded-[2rem] bg-[#1e1f20]/95 backdrop-blur-3xl border border-white/10 p-5 shadow-2xl transition-all duration-500 focus-within:bg-[#282a2d] focus-within:border-white/20">
+                            <textarea
+                                ref={textareaRef}
+                                value={input}
+                                onChange={(e) => setInput(e.target.value)}
+                                placeholder="Demander à Wimbee"
+                                className="w-full bg-transparent px-4 py-2 text-xl text-white border-none focus:ring-0 placeholder:text-muted-foreground/50 resize-none min-h-[44px] overflow-y-auto leading-relaxed scrollbar-hide"
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                        e.preventDefault();
+                                        handleSubmit();
+                                    }
+                                }}
+                            />
+                            <div className="flex items-center justify-between mt-3 px-2">
+                                <div className="flex items-center gap-2">
+                                    <button type="button" className="p-3 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                                        <Plus className="h-5.5 w-5.5" />
+                                    </button>
+                                    <button type="button" className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all tracking-wide">
+                                        <Wrench className="h-4.5 w-4.5" />
+                                        Outils
+                                    </button>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                    <div className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full cursor-pointer transition-all tracking-wide">
+                                        Rapide
+                                        <ChevronDown className="h-4.5 w-4.5" />
+                                    </div>
+                                    <button type="button" className="p-3 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                                        <Mic className="h-5.5 w-5.5" />
+                                    </button>
+                                    <button 
+                                        onClick={() => handleSubmit()}
+                                        disabled={!input.trim() || isLoading}
+                                        className={`p-3 rounded-full transition-all transform active:scale-90 shadow-2xl ${input.trim() ? 'text-blue-400 hover:text-blue-300 hover:bg-blue-400/10' : 'text-muted-foreground/20'}`}
+                                    >
+                                        <Send className="h-6 w-6" />
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {/* Bottom disclaimer */}
+                    <div className="mt-4 text-center">
+                        <p className="text-[11px] text-muted-foreground/30 font-semibold uppercase tracking-[0.1em] selection:bg-transparent">
+                            Wimbee peut faire des erreurs • Vérifiez les informations
+                        </p>
+                    </div>
+                </div>
             </div>
         </div>
     );

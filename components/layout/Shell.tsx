@@ -26,8 +26,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 mobileMenuOpen={mobileMenuOpen}
                 setMobileMenuOpen={setMobileMenuOpen}
             />
-            <main className="lg:ml-64 xl:mr-80 min-h-[calc(100vh-64px)] p-4 sm:p-6 pt-20 lg:pt-20 transition-all duration-300">
-                <div className="mx-auto max-w-5xl">
+            <main className="lg:ml-64 xl:mr-80 min-h-[calc(100vh-64px)] p-0 pt-16 lg:pt-16 transition-all duration-300">
+                <div className={`${pathname === "/ai-tools/assistant" ? "w-full h-[calc(100vh-64px)]" : "mx-auto max-w-5xl p-4 sm:p-6"}`}>
                     {children}
                 </div>
             </main>
