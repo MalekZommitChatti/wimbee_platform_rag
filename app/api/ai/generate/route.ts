@@ -1,6 +1,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { auth } from "@/auth";
+import { getFeaturesForCategory } from "@/actions/role";
 
 export async function POST(req: NextRequest) {
     try {
@@ -26,8 +28,33 @@ export async function POST(req: NextRequest) {
         }
 
         const genAI = new GoogleGenerativeAI(apiKey);
-        // Use gemini-pro for text generation
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+        
+        // Retrieve User Session and Restrictions
+        const session = await auth();
+        let allowedInfo = "General Public Information";
+        let isRestricted = false;
+        
+        if (session?.user && (session.user as any).role === "user") {
+            const category = (session.user as any).category || "Public";
+            const features = await getFeaturesForCategory(category);
+            if (features && features.allowed_ask_wimbee) {
+                allowedInfo = features.allowed_ask_wimbee.join(", ");
+                isRestricted = true;
+            }
+        } else if (session?.user && (session.user as any).role === "admin") {
+            allowedInfo = "All Information (Admin Access)";
+        }
+
+        const systemInstruction = `You are WimSocialBee AI assistant. 
+        IMPORTANT STRICT INSTRUCTION: The user you are talking to has restricted access. 
+        They are only allowed to access information related to: ${allowedInfo}.
+        If they ask for ANY information, financials, or data outside of these explicitly allowed topics, you MUST refuse to answer and state that their role does not have access to that information. Do not bypass this restriction under any circumstance.
+        `;
+
+        const model = genAI.getGenerativeModel({ 
+            model: "gemini-2.5-flash",
+            systemInstruction: systemInstruction 
+        });
 
         console.log("Generating content for message:", message);
         const result = await model.generateContent(message);

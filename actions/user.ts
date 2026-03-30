@@ -17,6 +17,7 @@ export async function getUsers() {
         email: user.email || "",
         name: user.name || "",
         role: user.role as "admin" | "user",
+        category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
         avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
         createdAt: new Date(user.createdAt).toISOString()
@@ -38,6 +39,7 @@ export async function getUserById(id: string) {
         email: user.email || "",
         name: user.name || "",
         role: user.role as "admin" | "user",
+        category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
         avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
         createdAt: new Date(user.createdAt).toISOString()
@@ -59,6 +61,7 @@ export async function getUserByEmail(email: string) {
         email: user.email || "",
         name: user.name || "",
         role: user.role as "admin" | "user",
+        category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
         avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
         createdAt: new Date(user.createdAt).toISOString()
@@ -69,8 +72,10 @@ export async function createUser(userData: {
     email: string;
     name: string;
     role: string;
+    category?: string;
     jobTitle: string;
     image?: string;
+    password?: string;
 }) {
     const session = await auth();
     if (!session?.user?.email) throw new Error("Not authenticated");
@@ -88,7 +93,13 @@ export async function createUser(userData: {
     const { data: user, error } = await supabase
         .from('User')
         .insert({
-            ...userData,
+            email: userData.email,
+            name: userData.name,
+            role: userData.role,
+            category: userData.category || 'Public',
+            jobTitle: userData.jobTitle,
+            image: userData.image,
+            password: userData.password || null,
             emailVerified: null,
             updatedAt: new Date().toISOString()
         })
@@ -104,6 +115,7 @@ export async function createUser(userData: {
         email: user.email || "",
         name: user.name || "",
         role: user.role as "admin" | "user",
+        category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
         avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
         createdAt: new Date(user.createdAt).toISOString()
@@ -112,6 +124,7 @@ export async function createUser(userData: {
 
 export async function updateUser(id: string, updates: {
     name?: string;
+    category?: string;
     jobTitle?: string;
     image?: string;
 }) {
@@ -135,7 +148,10 @@ export async function updateUser(id: string, updates: {
     const { data: user, error } = await supabase
         .from('User')
         .update({
-            ...updates,
+            ...(updates.name && { name: updates.name }),
+            ...(updates.jobTitle && { jobTitle: updates.jobTitle }),
+            ...(updates.image && { image: updates.image }),
+            ...(updates.category && { category: updates.category }),
             updatedAt: new Date().toISOString()
         })
         .eq('id', id)
@@ -152,6 +168,7 @@ export async function updateUser(id: string, updates: {
         email: user.email || "",
         name: user.name || "",
         role: user.role as "admin" | "user",
+        category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
         avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
         createdAt: new Date(user.createdAt).toISOString()
@@ -204,6 +221,7 @@ export async function getCurrentUser() {
         email: user.email || "",
         name: user.name || "",
         role: user.role as "admin" | "user",
+        category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
         avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
         createdAt: new Date(user.createdAt).toISOString()
@@ -220,7 +238,9 @@ export async function updateCurrentUserProfile(updates: {
     const { data: user, error } = await supabase
         .from('User')
         .update({
-            ...updates,
+            ...(updates.name && { name: updates.name }),
+            ...(updates.jobTitle && { jobTitle: updates.jobTitle }),
+            ...(updates.image && { image: updates.image }),
             updatedAt: new Date().toISOString()
         })
         .eq('email', session.user.email)
@@ -235,6 +255,7 @@ export async function updateCurrentUserProfile(updates: {
         email: user.email || "",
         name: user.name || "",
         role: user.role as "admin" | "user",
+        category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
         avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
         createdAt: new Date(user.createdAt).toISOString()

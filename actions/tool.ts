@@ -10,7 +10,24 @@ export async function getTools() {
         .order('name', { ascending: true });
 
     if (error) throw new Error(error.message);
-    return tools || [];
+    const allTools = tools || [];
+
+    // Filter tools based on user category restrictions
+    const { auth } = await import("@/auth");
+    const session = await auth();
+
+    if (session?.user && (session.user as any).role === "user") {
+        const category = (session.user as any).category || "Public";
+        const { getFeaturesForCategory } = await import("@/actions/role");
+        const features = await getFeaturesForCategory(category);
+
+        // If features config exists, filter the tools based on allowed_tools list matching the tool name 
+        if (features && features.allowed_tools) {
+            return allTools.filter(t => features.allowed_tools.includes(t.name));
+        }
+    }
+
+    return allTools;
 }
 
 export async function createTool(data: {

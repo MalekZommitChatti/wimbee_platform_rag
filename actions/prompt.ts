@@ -14,7 +14,26 @@ export async function getPrompts() {
         .order('createdAt', { ascending: false });
 
     if (error) throw new Error(error.message);
-    return prompts || [];
+    const allPrompts = prompts || [];
+
+    // Filter prompts based on user's category
+    const session = await auth();
+    
+    if (session?.user && (session.user as any).role === "user") {
+        const category = (session.user as any).category || "Public";
+        const { getFeaturesForCategory } = await import("@/actions/role");
+        const features = await getFeaturesForCategory(category);
+
+        // If features config exists, filter the prompts based on allowed_prompts list
+        if (features && features.allowed_prompts) {
+            return allPrompts.filter(p =>
+                features.allowed_prompts.includes(p.title) ||
+                features.allowed_prompts.includes(p.category)
+            );
+        }
+    }
+
+    return allPrompts;
 }
 
 export async function createPrompt(data: {

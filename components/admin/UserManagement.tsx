@@ -13,6 +13,8 @@ export function UserManagement() {
     const [formData, setFormData] = useState({
         email: "",
         name: "",
+        password: "",
+        category: "Public",
         role: "user" as UserRole,
         jobTitle: "",
     });
@@ -27,8 +29,8 @@ export function UserManagement() {
     };
 
     const handleAddUser = async () => {
-        if (!formData.email || !formData.name || !formData.jobTitle) {
-            alert("Please fill in all fields");
+        if (!formData.email || !formData.name || !formData.jobTitle || !formData.password) {
+            alert("Please fill in all fields including password");
             return;
         }
 
@@ -65,6 +67,8 @@ export function UserManagement() {
         setFormData({
             email: user.email,
             name: user.name,
+            password: "",
+            category: user.category || "Public",
             role: user.role,
             jobTitle: user.jobTitle,
         });
@@ -75,6 +79,8 @@ export function UserManagement() {
         setFormData({
             email: "",
             name: "",
+            password: "",
+            category: "Public",
             role: "user",
             jobTitle: "",
         });
@@ -103,6 +109,7 @@ export function UserManagement() {
                             <th className="px-6 py-4 text-left text-sm font-semibold text-foreground">User</th>
                             <th className="px-6 py-4 text-left text-sm font-semibold text-foreground">Email</th>
                             <th className="px-6 py-4 text-left text-sm font-semibold text-foreground">Role</th>
+                            <th className="px-6 py-4 text-left text-sm font-semibold text-foreground">Category</th>
                             <th className="px-6 py-4 text-left text-sm font-semibold text-foreground">Job Title</th>
                             <th className="px-6 py-4 text-right text-sm font-semibold text-foreground">Actions</th>
                         </tr>
@@ -133,6 +140,11 @@ export function UserManagement() {
                                             User
                                         </span>
                                     )}
+                                </td>
+                                <td className="px-6 py-4">
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary border border-primary/20">
+                                        {user.category || "Public"}
+                                    </span>
                                 </td>
                                 <td className="px-6 py-4 text-sm text-muted-foreground">{user.jobTitle}</td>
                                 <td className="px-6 py-4">
@@ -206,6 +218,16 @@ export function UserManagement() {
                                 />
                             </div>
                             <div>
+                                <label className="block text-sm font-medium text-foreground">Password</label>
+                                <input
+                                    type="password"
+                                    value={formData.password}
+                                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                                    className="mt-1 block w-full rounded-xl border border-border bg-background px-4 py-2 text-foreground"
+                                    placeholder="Initial password"
+                                />
+                            </div>
+                            <div>
                                 <label className="block text-sm font-medium text-foreground">Role</label>
                                 <select
                                     value={formData.role}
@@ -216,6 +238,23 @@ export function UserManagement() {
                                     <option value="admin">Admin</option>
                                 </select>
                             </div>
+                            {formData.role === "user" && (
+                                <div>
+                                    <label className="block text-sm font-medium text-foreground">Category</label>
+                                    <select
+                                        value={formData.category}
+                                        onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                                        className="mt-1 block w-full rounded-xl border border-border bg-background px-4 py-2 text-foreground"
+                                    >
+                                        <option value="Top Management">Top Management</option>
+                                        <option value="Operation">Operation</option>
+                                        <option value="HR">HR</option>
+                                        <option value="Sales">Sales</option>
+                                        <option value="Finance">Finance</option>
+                                        <option value="Public">Public</option>
+                                    </select>
+                                </div>
+                            )}
                         </div>
 
                         <div className="mt-6 flex gap-3">

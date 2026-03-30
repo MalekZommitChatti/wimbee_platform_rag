@@ -22,10 +22,15 @@ class UserService {
         return await getUserByEmail(email);
     }
 
-    async createUser(userData: Omit<User, "id" | "createdAt">): Promise<User> {
+    async createUser(userData: Omit<User, "id" | "createdAt"> & { password?: string }): Promise<User> {
         return await createUser({
-            ...userData,
+            email: userData.email,
+            name: userData.name,
+            role: userData.role,
+            jobTitle: userData.jobTitle,
             image: userData.avatar,
+            category: userData.category || "Public",
+            password: userData.password,
         });
     }
 
@@ -35,6 +40,7 @@ class UserService {
             name: updates.name,
             jobTitle: updates.jobTitle,
             image: updates.avatar,
+            category: updates.category,
         });
         return result || null;
     }

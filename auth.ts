@@ -48,6 +48,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     image: user.image,
                     role: user.role,
                     jobTitle: user.jobTitle,
+                    category: user.category,
                 }
             },
         }),
@@ -64,6 +65,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 token.id = user.id
                 token.role = (user as any).role
                 token.jobTitle = (user as any).jobTitle
+                token.category = (user as any).category
             }
             return token
         },
@@ -72,6 +74,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 (session.user as any).id = token.id as string
                 ;(session.user as any).role = token.role as string
                 ;(session.user as any).jobTitle = token.jobTitle as string
+                ;(session.user as any).category = token.category as string
             }
             return session
         },
