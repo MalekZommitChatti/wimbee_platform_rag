@@ -88,7 +88,8 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
 
     const unreadCount = notifications.filter(n => !n.read).length;
 
-    if (!user) return null;
+    // Remove the early return so the header container always renders
+    // if (!user) return null;
 
     return (
         <header className="fixed top-0 right-0 left-0 lg:left-64 z-30 flex h-16 items-center justify-between border-b border-border bg-card/80 px-4 sm:px-6 backdrop-blur-xl">
@@ -160,103 +161,115 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
             </div>
 
             <div className="flex items-center gap-2 sm:gap-4">
-                {/* Theme Toggle */}
-                {mounted && (
-                    <button
-                        onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-                        className="rounded-full p-2 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
-                        aria-label="Toggle theme"
+                {!user ? (
+                    <Link 
+                        href="/login"
+                        className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-all hover:bg-primary/90"
                     >
-                        {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-                    </button>
-                )}
-
-                <div className="relative" ref={messageRef}>
-                    <button
-                        onClick={() => {
-                            setShowMessages(!showMessages);
-                            setShowNotifications(false);
-                            setShowUserMenu(false);
-                        }}
-                        className={`relative rounded-full p-2 transition-colors hover:bg-secondary hover:text-foreground ${showMessages ? "bg-secondary text-foreground" : "text-muted-foreground"}`}
-                    >
-                        <MessageSquare className="h-5 w-5" />
-                    </button>
-                    {showMessages && <MessagesDropdown />}
-                </div>
-
-                <div className="relative" ref={notificationRef}>
-                    <button
-                        onClick={() => {
-                            setShowNotifications(!showNotifications);
-                            setShowMessages(false);
-                            setShowUserMenu(false);
-                        }}
-                        className={`relative rounded-full p-2 transition-colors hover:bg-secondary hover:text-foreground ${showNotifications ? "bg-secondary text-foreground" : "text-muted-foreground"}`}
-                    >
-                        <Bell className="h-5 w-5" />
-                        {unreadCount > 0 && (
-                            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-card"></span>
-                        )}
-                    </button>
-                    {showNotifications && (
-                         <NotificationDropdown
-                            notifications={notifications}
-                            onMarkAllRead={handleMarkAllRead}
-                            onMarkRead={handleMarkRead}
-                        />
-                    )}
-                </div>
-
-                <div className="relative pl-2" ref={userMenuRef}>
-                    <button
-                        onClick={() => {
-                            setShowUserMenu(!showUserMenu);
-                            setShowNotifications(false);
-                            setShowMessages(false);
-                        }}
-                        className="flex items-center gap-3 rounded-full p-1 transition-colors hover:bg-secondary/50"
-                    >
-                        <div className="flex flex-col items-end hidden md:flex">
-                            <div className="flex items-center gap-2">
-                                <span className="text-sm font-semibold text-foreground">{user.name}</span>
-                            </div>
-                            <span className="text-xs text-muted-foreground">Employee</span>
-                        </div>
-                        <div className="h-9 w-9 overflow-hidden rounded-full border border-border bg-secondary">
-                            <img
-                                src={user.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`}
-                                alt="User Avatar"
-                                className="h-full w-full object-cover"
-                            />
-                        </div>
-                    </button>
-
-                    {showUserMenu && (
-                        <div className="absolute right-0 mt-2 w-56 origin-top-right rounded-xl border border-border bg-card p-2 shadow-lg ring-1 ring-black/5 focus:outline-none animate-in fade-in zoom-in-95 duration-200">
-                            <div className="px-2 py-1.5">
-                                <p className="text-sm font-medium text-foreground">{user.name}</p>
-                                <p className="text-xs text-muted-foreground truncate">{user.email}</p>
-                            </div>
-                            <div className="my-1 h-px bg-border" />
-                            <a
-                                href="/profile"
-                                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-secondary"
-                            >
-                                <User className="h-4 w-4" />
-                                Modify Account
-                            </a>
+                        Sign In
+                    </Link>
+                ) : (
+                    <>
+                        {/* Theme Toggle */}
+                        {mounted && (
                             <button
-                                onClick={() => logout()}
-                                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-red-500 transition-colors hover:bg-red-500/10"
+                                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                                className="rounded-full p-2 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+                                aria-label="Toggle theme"
                             >
-                                <LogOut className="h-4 w-4" />
-                                Sign Out
+                                {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
                             </button>
+                        )}
+
+                        <div className="relative" ref={messageRef}>
+                            <button
+                                onClick={() => {
+                                    setShowMessages(!showMessages);
+                                    setShowNotifications(false);
+                                    setShowUserMenu(false);
+                                }}
+                                className={`relative rounded-full p-2 transition-colors hover:bg-secondary hover:text-foreground ${showMessages ? "bg-secondary text-foreground" : "text-muted-foreground"}`}
+                            >
+                                <MessageSquare className="h-5 w-5" />
+                            </button>
+                            {showMessages && <MessagesDropdown />}
                         </div>
-                    )}
-                </div>
+
+                        <div className="relative" ref={notificationRef}>
+                            <button
+                                onClick={() => {
+                                    setShowNotifications(!showNotifications);
+                                    setShowMessages(false);
+                                    setShowUserMenu(false);
+                                }}
+                                className={`relative rounded-full p-2 transition-colors hover:bg-secondary hover:text-foreground ${showNotifications ? "bg-secondary text-foreground" : "text-muted-foreground"}`}
+                            >
+                                <Bell className="h-5 w-5" />
+                                {unreadCount > 0 && (
+                                    <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-card"></span>
+                                )}
+                            </button>
+                            {showNotifications && (
+                                 <NotificationDropdown
+                                    notifications={notifications}
+                                    onMarkAllRead={handleMarkAllRead}
+                                    onMarkRead={handleMarkRead}
+                                />
+                            )}
+                        </div>
+
+                        <div className="relative pl-2" ref={userMenuRef}>
+                            <button
+                                onClick={() => {
+                                    setShowUserMenu(!showUserMenu);
+                                    setShowNotifications(false);
+                                    setShowMessages(false);
+                                }}
+                                className="flex items-center gap-3 rounded-full p-1 transition-colors hover:bg-secondary/50"
+                            >
+                                <div className="flex flex-col items-end hidden md:flex">
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-sm font-semibold text-foreground">{user.name}</span>
+                                    </div>
+                                    <span className="text-xs text-muted-foreground">Employee</span>
+                                </div>
+                                <div className="h-9 w-9 overflow-hidden rounded-full border border-border bg-secondary">
+                                    <img
+                                        src={user.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`}
+                                        alt="User Avatar"
+                                        className="h-full w-full object-cover"
+                                    />
+                                </div>
+                            </button>
+
+                            {showUserMenu && (
+                                <div className="absolute right-0 mt-2 w-56 origin-top-right rounded-xl border border-border bg-card p-2 shadow-lg ring-1 ring-black/5 focus:outline-none animate-in fade-in zoom-in-95 duration-200">
+                                    <div className="px-2 py-1.5">
+                                        <p className="text-sm font-medium text-foreground">{user.name}</p>
+                                        <p className="text-xs text-muted-foreground truncate">{user.email}</p>
+                                    </div>
+                                    <div className="my-1 h-px bg-border" />
+                                    <a
+                                        href="/profile"
+                                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-secondary"
+                                    >
+                                        <User className="h-4 w-4" />
+                                        Modify Account
+                                    </a>
+                                    <button
+                                        onClick={() => logout()}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-red-500 transition-colors hover:bg-red-500/10"
+                                    >
+                                        <LogOut className="h-4 w-4" />
+                                        Sign Out
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    </>
+                )}
             </div>
+
         </header>
     );
 }

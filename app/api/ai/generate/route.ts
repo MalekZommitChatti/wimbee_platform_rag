@@ -28,12 +28,12 @@ export async function POST(req: NextRequest) {
         }
 
         const genAI = new GoogleGenerativeAI(apiKey);
-        
+
         // Retrieve User Session and Restrictions
         const session = await auth();
         let allowedInfo = "General Public Information";
         let isRestricted = false;
-        
+
         if (session?.user && (session.user as any).role === "user") {
             const category = (session.user as any).category || "Public";
             const features = await getFeaturesForCategory(category);
@@ -57,9 +57,9 @@ export async function POST(req: NextRequest) {
         The user you are talking to has restricted access. They are only allowed to access information related to: ${allowedInfo}.
         If they ask for any info outside of these topics, refuse politely.`;
 
-        const model = genAI.getGenerativeModel({ 
-            model: "gemini-2.5-flash",
-            systemInstruction: systemInstruction 
+        const model = genAI.getGenerativeModel({
+            model: "gemini-3.1-flash-lite-preview",
+            systemInstruction: systemInstruction
         });
 
         console.log("Generating content for message:", message);
