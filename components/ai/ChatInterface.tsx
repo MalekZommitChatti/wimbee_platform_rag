@@ -25,6 +25,7 @@ import {
     Search
 } from "lucide-react";
 import { useSession } from "next-auth/react";
+import { getChatHistory, clearChatHistory } from "@/actions/chat";
 
 const SUGGESTIONS = [
     { label: "Créer une image", icon: ImageIcon, color: "text-blue-400" },
@@ -38,6 +39,7 @@ export function ChatInterface() {
     const [messages, setMessages] = useState<any[]>([]);
     const [input, setInput] = useState("");
     const [isLoading, setIsLoading] = useState(false);
+    const [isHistoryLoading, setIsHistoryLoading] = useState(true);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -50,6 +52,32 @@ export function ChatInterface() {
     useEffect(() => {
         scrollToBottom();
     }, [messages, isLoading]);
+
+    // Load History
+    useEffect(() => {
+        const loadHistory = async () => {
+            try {
+                setIsHistoryLoading(true);
+                const history = await getChatHistory();
+                if (history && history.length > 0) {
+                    const mappedMessages = history.map((msg, index) => ({
+                        id: index + 1,
+                        role: msg.role === "model" ? "assistant" : "user",
+                        content: msg.content
+                    }));
+                    setMessages(mappedMessages);
+                }
+            } catch (error) {
+                console.error("Failed to load chat history:", error);
+            } finally {
+                setIsHistoryLoading(false);
+            }
+        };
+
+        if (session?.user) {
+            loadHistory();
+        }
+    }, [session]);
 
     // Auto-grow textarea
     useEffect(() => {
@@ -65,7 +93,7 @@ export function ChatInterface() {
         if (!finalInput.trim()) return;
 
         const userMessage = {
-            id: messages.length + 1,
+            id: Date.now(),
             role: "user",
             content: finalInput,
         };
@@ -96,7 +124,7 @@ export function ChatInterface() {
             const data = await response.json();
 
             const aiMessage = {
-                id: messages.length + 2,
+                id: Date.now() + 1,
                 role: "assistant",
                 content: data.response,
             };
@@ -105,7 +133,7 @@ export function ChatInterface() {
         } catch (error) {
             console.error("Error calling AI API:", error);
             const errorMessage = {
-                id: messages.length + 2,
+                id: Date.now() + 2,
                 role: "assistant",
                 content: "Sorry, I encountered an error while processing your request. Please try again.",
             };
@@ -119,7 +147,7 @@ export function ChatInterface() {
         handleSubmit(undefined, label);
     };
 
-    const isLandingState = messages.length === 0;
+    const isLandingState = !isHistoryLoading && messages.length === 0;
 
     return (
         <div className="flex h-full w-full flex-col bg-[#0a0a0a] text-foreground overflow-hidden relative font-sans">
@@ -258,9 +286,9 @@ export function ChatInterface() {
                                     <button type="button" className="p-3 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
                                         <Plus className="h-5.5 w-5.5" />
                                     </button>
-                                    <button type="button" className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all tracking-wide">
+                                    <button type="button" className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all tracking-wide" onClick={() => clearChatHistory().then(() => setMessages([]))}>
                                         <Wrench className="h-4.5 w-4.5" />
-                                        Outils
+                                        Effacer
                                     </button>
                                 </div>
                                 <div className="flex items-center gap-3">

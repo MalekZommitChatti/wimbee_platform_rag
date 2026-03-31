@@ -4,6 +4,8 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import { auth } from "@/auth";
 import { getFeaturesForCategory } from "@/actions/role";
 
+import { getChatHistory, saveChatMessage } from "@/actions/chat";
+
 export async function POST(req: NextRequest) {
     try {
         const { message } = await req.json();
@@ -16,8 +18,6 @@ export async function POST(req: NextRequest) {
         }
 
         const apiKey = process.env.GEMINI_API_KEY;
-
-        console.log("API Key present:", !!apiKey);
 
         if (!apiKey) {
             console.error("Gemini API key is not configured");
@@ -45,6 +45,13 @@ export async function POST(req: NextRequest) {
             allowedInfo = "All Information (Admin Access)";
         }
 
+        // Fetch History
+        const history = await getChatHistory(20); // Last 20 messages
+        const formattedHistory = history.map(msg => ({
+            role: msg.role,
+            parts: [{ text: msg.content }]
+        }));
+
         const systemInstruction = `You are WimSocialBee AI assistant, a premium corporate social networking companion. 
         
         STRICT FORMATTING RULES:
@@ -62,10 +69,23 @@ export async function POST(req: NextRequest) {
             systemInstruction: systemInstruction
         });
 
+        // Start Chat Session with History
+        const chat = model.startChat({
+            history: formattedHistory,
+        });
+
         console.log("Generating content for message:", message);
-        const result = await model.generateContent(message);
+        
+        // Save User Message to History
+        await saveChatMessage("user", message).catch(err => console.error("History Save Error (User):", err));
+
+        const result = await chat.sendMessage(message);
         const response = await result.response;
         const text = response.text();
+
+        // Save AI Response to History
+        await saveChatMessage("model", text).catch(err => console.error("History Save Error (AI):", err));
+
         console.log("Generation successful");
 
         return NextResponse.json({ response: text });
