@@ -22,7 +22,8 @@ import {
     Zap,
     Share2,
     MoreHorizontal,
-    Search
+    Search,
+    MessageSquarePlus
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { getChatHistory, clearChatHistory } from "@/actions/chat";
@@ -127,6 +128,7 @@ export function ChatInterface() {
                 id: Date.now() + 1,
                 role: "assistant",
                 content: data.response,
+                sources: data.sources || []
             };
 
             setMessages((prev) => [...prev, aiMessage]);
@@ -152,12 +154,25 @@ export function ChatInterface() {
     return (
         <div className="flex h-full w-full flex-col bg-[#0a0a0a] text-foreground overflow-hidden relative font-sans">
             {/* Header Title Placement */}
-            <div className="absolute top-0 left-0 right-0 h-16 flex items-center justify-center pointer-events-none z-10 transition-opacity duration-500">
+            <div className="absolute top-0 left-0 right-0 h-16 flex items-center justify-between px-6 pointer-events-none z-10 transition-opacity duration-500 border-b border-white/5 bg-[#0a0a0a]/80 backdrop-blur-md">
+                <div className="flex items-center gap-2">
+                    <Sparkles className="h-5 w-5 text-blue-500" />
+                    <span className="font-semibold text-white/90">Assistant Wimbee</span>
+                </div>
                 {!isLandingState && (
-                    <span className="text-sm font-semibold text-muted-foreground/50 tracking-wider">
-                        Ready to Help With Your Needs
+                    <span className="text-xs md:text-sm font-semibold text-muted-foreground/50 tracking-wider absolute left-1/2 transform -translate-x-1/2 hidden md:block">
+                        Prêt à vous aider
                     </span>
                 )}
+                
+                {/* PROMINENT NEW CHAT BUTTON */}
+                <button 
+                    onClick={() => clearChatHistory().then(() => setMessages([]))}
+                    className="pointer-events-auto flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-full shadow-lg transition-all active:scale-95"
+                >
+                    <MessageSquarePlus className="h-4 w-4" />
+                    <span className="hidden sm:inline">Nouveau Chat</span>
+                </button>
             </div>
 
             <div className={`flex-1 overflow-y-auto px-4 md:px-6 pt-16 pb-40 space-y-12 scroll-smooth ${isLandingState ? 'flex flex-col items-center justify-center pt-0 pb-0' : 'flex flex-col items-center'}`}>
@@ -207,10 +222,22 @@ export function ChatInterface() {
                                         <div className="flex-shrink-0 mt-2">
                                             <Sparkles className="h-6 w-6 text-blue-400 drop-shadow-[0_0_8px_rgba(96,165,250,0.5)]" />
                                         </div>
-                                        <div className="flex-1 space-y-6">
-                                            <div className="text-[18px] leading-[1.8] text-white/90 font-normal whitespace-pre-wrap selection:bg-blue-500/30">
+                                        <div className="flex-1 space-y-4">
+                                            <div className="text-[18px] md:text-[20px] leading-[1.8] text-white/90 font-normal whitespace-pre-wrap selection:bg-blue-500/30 font-sans tracking-snug">
                                                 {message.content}
                                             </div>
+
+                                            {/* Sources Section */}
+                                            {message.sources && message.sources.length > 0 && (
+                                                <div className="flex flex-wrap gap-2 pt-2 animate-in fade-in slide-in-from-top-2 duration-500">
+                                                    {message.sources.map((src: string, idx: number) => (
+                                                        <div key={idx} className="flex items-center gap-1.5 px-3 py-1 bg-white/5 border border-white/10 rounded-full text-[12px] md:text-[13px] text-muted-foreground/80 hover:bg-white/10 transition-colors">
+                                                            <PenTool className="h-3 w-3 text-blue-400" />
+                                                            {src}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
                                             
                                             {/* AI Actions */}
                                             <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-300 ml-[-10px]">
@@ -235,7 +262,7 @@ export function ChatInterface() {
                                 )}
 
                                 {message.role === "user" && (
-                                    <div className="bg-[#1e1f20] text-white/95 px-8 py-4 rounded-[2rem] max-w-[85%] text-[17px] shadow-2xl border border-white/5 leading-relaxed">
+                                    <div className="bg-blue-600 text-white px-6 py-3 rounded-2xl md:rounded-[2rem] max-w-[90%] md:max-w-[85%] text-[15px] md:text-[17px] shadow-lg leading-relaxed">
                                         {message.content}
                                     </div>
                                 )}
@@ -272,8 +299,8 @@ export function ChatInterface() {
                                 ref={textareaRef}
                                 value={input}
                                 onChange={(e) => setInput(e.target.value)}
-                                placeholder="Demander à Wimbee"
-                                className="w-full bg-transparent px-4 py-2 text-xl text-white border-none focus:ring-0 placeholder:text-muted-foreground/50 resize-none min-h-[44px] overflow-y-auto leading-relaxed scrollbar-hide"
+                                placeholder="Posez une question à Wimbee..."
+                                className="w-full bg-transparent px-4 py-2 text-base md:text-xl text-white border-none focus:ring-0 placeholder:text-muted-foreground/40 resize-none min-h-[44px] overflow-y-auto leading-relaxed scrollbar-hide focus:outline-none"
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter' && !e.shiftKey) {
                                         e.preventDefault();
@@ -283,21 +310,17 @@ export function ChatInterface() {
                             />
                             <div className="flex items-center justify-between mt-3 px-2">
                                 <div className="flex items-center gap-2">
-                                    <button type="button" className="p-3 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
-                                        <Plus className="h-5.5 w-5.5" />
-                                    </button>
-                                    <button type="button" className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all tracking-wide" onClick={() => clearChatHistory().then(() => setMessages([]))}>
-                                        <Wrench className="h-4.5 w-4.5" />
-                                        Effacer
+                                    <button type="button" className="p-2 md:p-3 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                                        <Plus className="h-5 w-5 md:h-5.5 md:w-5.5" />
                                     </button>
                                 </div>
                                 <div className="flex items-center gap-3">
-                                    <div className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full cursor-pointer transition-all tracking-wide">
+                                    <div className="hidden md:flex items-center gap-2 px-4 py-2 text-sm font-semibold text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full cursor-pointer transition-all tracking-wide">
                                         Rapide
-                                        <ChevronDown className="h-4.5 w-4.5" />
+                                        <ChevronDown className="h-4 w-4 md:h-4.5 md:w-4.5" />
                                     </div>
-                                    <button type="button" className="p-3 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
-                                        <Mic className="h-5.5 w-5.5" />
+                                    <button type="button" className="p-2 md:p-3 text-muted-foreground/60 hover:text-white hover:bg-white/5 rounded-full transition-all">
+                                        <Mic className="h-5 w-5 md:h-5.5 md:w-5.5" />
                                     </button>
                                     <button 
                                         onClick={() => handleSubmit()}

@@ -1,36 +1,19 @@
 {
-  "name": "wimsocialbee",
-  "version": "0.1.0",
-  "private": true,
+  "name": "wimbee-platform",
+  "version": "1.0.0",
+  "description": "Unified WimSocialBee Platform with RAG Backend",
+  "main": "index.js",
   "scripts": {
-    "dev": "next dev --hostname 0.0.0.0",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+    "dev": "concurrently \"npm run dev --prefix WimSocialBee\" \"python rag-backend/api.py\"",
+    "install:frontend": "npm install --prefix WimSocialBee",
+    "install:backend": "pip install -r rag-backend/requirements.txt",
+    "install:all": "npm run install:frontend && npm run install:backend && npm install",
+    "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "dependencies": {
-    "@auth/supabase-adapter": "^1.11.1",
-    "@google/generative-ai": "^0.24.1",
-    "@libsql/client": "^0.15.15",
-    "@prisma/adapter-libsql": "^7.1.0",
-    "@supabase/supabase-js": "^2.99.1",
-    "lucide-react": "^0.555.0",
-    "next": "^16.1.6",
-    "next-auth": "^5.0.0-beta.30",
-    "next-themes": "^0.4.6",
-    "react": "19.2.0",
-    "react-dom": "19.2.0"
-  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "baseline-browser-mapping": "^2.10.8",
-    "eslint": "^9",
-    "eslint-config-next": "16.0.4",
-    "tailwindcss": "^4",
-    "tsx": "^4.21.0",
-    "typescript": "^5"
+    "concurrently": "^8.2.2"
   }
 }

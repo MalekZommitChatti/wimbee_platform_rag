@@ -1,0 +1,48 @@
+
+Voici quelques exemples de questions que vous pouvez poser à votre chatbot RAG en utilisant ce document RH :
+1. Questions sur les Politiques de Base
+"Quelle est la politique de l'entreprise concernant la discrimination ?"
+Réponse attendue : L'entreprise prône l'égalité des chances et interdit toute discrimination (sexe, origine, religion, âge, handicap, etc.).
+"Quelles sont les obligations des employés en matière de confidentialité ?"
+Réponse attendue : Les employés doivent protéger les informations propriétaires, les données clients et les infos personnelles, même après la fin de leur contrat.
+2. Questions sur le Quotidien et les Procédures
+"Comment sont gérées les demandes de congés ?"
+Réponse attendue : Elles incluent les congés payés, maladie, maternité/paternité et doivent être soumises et approuvées selon les procédures internes.
+"À quoi servent les évaluations de performances ?"
+Réponse attendue : À discuter des réalisations, identifier les axes d'amélioration et fixer des objectifs de développement.
+3. Questions sur la Sécurité et la Discipline
+"Que se passe-t-il si un employé ne respecte pas le code de conduite ?"
+Réponse attendue : Des mesures disciplinaires peuvent être prises, allant de l'avertissement verbal à la résiliation de l'emploi.
+"Quelle est la responsabilité des employés concernant la sécurité au travail ?"
+Réponse attendue : Suivre les procédures de sécurité et signaler tout danger ou incident.
+4. Questions de Contact
+"Qui dois-je contacter pour une question sur les ressources humaines ?"
+Réponse attendue : Le service RH à l'adresse rh@entreprise.com.
+Ces questions vous permettront de vérifier si votre système RAG arrive bien à extraire les informations spécifiques et à reformuler les réponses de manière précise.
+donne moi des question test le memory du chat
+Lite
+03:42
+Pour tester la mémoire (le contexte de la conversation) de votre chatbot RAG, vous devez poser des questions qui ne contiennent pas tout le sujet, mais qui font référence à des réponses ou des questions précédentes.
+Voici des scénarios de test pour vérifier si votre chatbot garde bien le fil de la discussion :
+1. Test de l'Anaphore (Utilisation de pronoms)
+Question 1 : "Quelle est la politique de l'entreprise sur la discrimination ?"
+Question 2 (Test mémoire) : "Et quelles sont les sanctions si elle n'est pas respectée ?"
+Le chat doit comprendre que "elle" fait référence à la politique de non-discrimination mentionnée juste avant.
+2. Test de Précision Contextuelle
+Question 1 : "Parle-moi des congés."
+Question 2 (Test mémoire) : "Comment doit-on faire la demande pour ceux-là ?"
+Le chat doit relier "ceux-là" aux congés et expliquer la procédure de soumission et d'approbation.
+3. Test de Changement de Sujet puis Retour
+Question 1 : "Quelle est l'adresse email des RH ?"
+Question 2 : "Parle-moi de la sécurité au travail."
+Question 3 (Test mémoire) : "Peux-tu me redonner leur contact ?"
+Le chat doit se souvenir que "leur" fait référence au service RH cité deux messages plus haut.
+4. Test de Synthèse Multi-étapes
+Question 1 : "Quels sont les points clés du code de conduite ?"
+Question 2 : "Et pour la confidentialité ?"
+Question 3 (Test mémoire) : "Fais-moi un résumé de ces deux points."
+Le chat doit être capable de combiner les informations des deux réponses précédentes.
+5. Test de Clarification
+Question 1 : "Qu'est-ce que l'évaluation des performances ?"
+Question 2 (Test mémoire) : "Est-ce que cela arrive souvent ?"
+Le chat doit répondre en mentionnant que les évaluations sont "régulières" comme indiqué dans le document.
