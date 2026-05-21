@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") # Use service role for schema inspection
+SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_KEY")
 
 if not SUPABASE_URL or not SUPABASE_KEY:
     print("Error: credentials not found.")
@@ -14,19 +14,20 @@ if not SUPABASE_URL or not SUPABASE_KEY:
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 def list_tables():
-    # In Supabase, we can use the rpc to query pg_catalog or just try to select from likely names
-    # But a better way to check "what tables exist" is often via the SQL editor.
-    # Since I can't use SQL editor, I'll try to check the public schema via a common query 
-    # or just look at the ChatMessage structure.
-    try:
-        # Check ChatMessage columns
-        res = supabase.from_('ChatMessage').select('*').limit(1).execute()
-        if len(res.data) > 0:
-            print("ChatMessage columns:", res.data[0].keys())
-        else:
-            print("ChatMessage table is empty, but exists.")
-    except Exception as e:
-        print(f"Error: {e}")
+    print(f"Checking tables at {SUPABASE_URL}...")
+    
+    # Try common table names to see which ones respond
+    tables_to_check = ["ChatSession", "chat_session", "ChatMessage", "chat_message", "User", "user"]
+    
+    for table in tables_to_check:
+        try:
+            res = supabase.from_(table).select('count', count='exact').limit(1).execute()
+            print(f"[OK] Table '{table}' exists.")
+        except Exception as e:
+            if "not found" in str(e).lower() or "cache" in str(e).lower():
+                print(f"[MISSING] Table '{table}' not found.")
+            else:
+                print(f"[ERROR] Table '{table}': {e}")
 
 if __name__ == "__main__":
     list_tables()

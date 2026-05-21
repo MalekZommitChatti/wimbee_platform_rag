@@ -67,6 +67,17 @@ def sync_bucket():
         except Exception as e:
             print(f"  [ERROR] Problem accessing bucket '{bucket_name}': {e}")
 
+    # Invalidate both RAG caches so new documents are immediately visible.
+    # Without this, cached retrieval results and cached answers would serve
+    # stale data for up to 30 minutes after new documents are indexed.
+    try:
+        from rag.retriever import clear_rag_cache, clear_answer_cache
+        clear_rag_cache()
+        clear_answer_cache()
+        print("[CACHE] Retrieval + Answer caches invalidated after sync.")
+    except Exception as e:
+        print(f"[CACHE] Cache invalidation failed (non-fatal): {e}")
+
     print("\n[DONE] Synchronization and Indexing complete.")
 
 if __name__ == "__main__":

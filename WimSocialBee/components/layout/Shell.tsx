@@ -18,7 +18,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     }
 
     return (
-        <div className="min-h-screen bg-background">
+        <div className="min-h-screen bg-background overflow-hidden">
             <Sidebar
                 mobileMenuOpen={mobileMenuOpen}
                 setMobileMenuOpen={setMobileMenuOpen}
@@ -27,8 +27,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 mobileMenuOpen={mobileMenuOpen}
                 setMobileMenuOpen={setMobileMenuOpen}
             />
-            <main className={`lg:ml-64 ${isAssistantPage ? "" : "xl:mr-80"} min-h-[calc(100vh-64px)] p-0 pt-16 lg:pt-16 transition-all duration-300`}>
-                <div className={`${isAssistantPage ? "w-full h-[calc(100vh-64px)]" : "mx-auto max-w-5xl p-4 sm:p-6"}`}>
+            <main className={`lg:ml-64 ${isAssistantPage ? "" : "xl:mr-80"} h-screen pt-16 transition-all duration-300 overflow-hidden`}>
+                <div className="w-full h-full">
                     {children}
                 </div>
             </main>
