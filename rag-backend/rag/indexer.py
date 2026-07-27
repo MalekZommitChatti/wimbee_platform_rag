@@ -191,11 +191,9 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Allow fitz (PyMuPDF) DLL load errors to be handled gracefully
-
 try:
     import fitz  # PyMuPDF
 except ImportError:
-    # If PyMuPDF fails to load DLLs, mock it so the system can still start
     logger.warning("PyMuPDF (fitz) failed to load. Indexing PDFs will not work. Please install VC++ Redistributable.")
     sys.modules["fitz"] = MagicMock()
     import fitz
@@ -239,48 +237,469 @@ def get_chroma_client() -> chromadb.PersistentClient:
 
 
 def extract_text_with_ocr(pixmap) -> str:
-    """Use RapidOCR to extract text from a scanned page image."""
+    """Use RapidOCR to extract text from a page or image pixmap."""
     try:
-        # RapidOCR can process PNG bytes directly
         img_bytes = pixmap.tobytes("png")
         engine = get_ocr_engine()
         result, _ = engine(img_bytes)
-        
         if result:
-            # RapidOCR returns a list of tuples: (box_points, text, confidence)
-            extracted_text = "\n".join([line[1] for line in result])
-            return extracted_text
+            return "\n".join([line[1] for line in result])
         return ""
     except Exception as e:
         logger.warning(f"  [OCR ERROR] RapidOCR failed: {e}")
         return ""
 
 
-# ── CHANGE 3: Per-page extraction with OCR fallback ───────────────
-# Preserves page numbers for citations and runs OCR on scanned pages.
-def extract_text_by_page(pdf_path: str) -> list[dict]:
-    """Extract text per page, with RapidOCR fallback for scanned pages."""
-    pages = []
+def _ocr_image_bytes(img_bytes: bytes) -> str:
+    """Run RapidOCR on raw PNG bytes (used for embedded chart/graph images)."""
+    try:
+        engine = get_ocr_engine()
+        result, _ = engine(img_bytes)
+        if result:
+            return "\n".join([line[1] for line in result])
+        return ""
+    except Exception as e:
+        logger.debug(f"  [OCR IMAGE] RapidOCR failed: {e}")
+        return ""
+
+
+def _extract_chart_text_from_page(pdf_path: str, page_num: int) -> str:
+    """
+    Extract text embedded inside charts, graphs, and figures on a page.
+
+    Strategy: iterate over every image object on the page, run RapidOCR on
+    each one that is large enough to be a chart (not a logo or decorative icon).
+    This captures axis labels, data labels, titles, and legends that are drawn
+    as image elements rather than PDF text objects.
+    """
+    min_px = getattr(config, "VISION_MIN_IMAGE_PX", 150)
+    parts: list[str] = []
     try:
         doc = fitz.open(pdf_path)
-        for i, page in enumerate(doc):
-            text = page.get_text().strip()
-            
-            # If standard extraction yields no text (likely a scanned image)
-            if not text:
-                logger.info(f"    Page {i+1} appears to be a scanned image. Running RapidOCR...")
-                # Render page to an image (150 DPI is a good balance for OCR accuracy and speed)
-                pix = page.get_pixmap(dpi=150)
-                text = extract_text_with_ocr(pix)
-                if text:
-                    logger.info(f"    -> OCR extracted {len(text)} characters.")
-                
-            if text:
-                pages.append({"text": text, "page": i + 1})
+        fitz_page = doc[page_num - 1]
+        images = fitz_page.get_images(full=True)
+        for img_info in images:
+            xref = img_info[0]
+            try:
+                pix = fitz.Pixmap(doc, xref)
+                if pix.width < min_px or pix.height < min_px:
+                    continue
+                # Skip portrait-shaped images (photos of people) — OCR on faces
+                # produces garbage. Charts/graphs/tables are wider than tall or
+                # roughly square. Portrait ratio: height > 1.3 × width.
+                if pix.height > pix.width * 1.3:
+                    continue
+                # Convert CMYK / non-RGB pixmaps to RGB before PNG encode
+                if pix.n > 4:
+                    pix = fitz.Pixmap(fitz.csRGB, pix)
+                img_bytes = pix.tobytes("png")
+                text = _ocr_image_bytes(img_bytes)
+                if text and text.strip():
+                    parts.append(text.strip())
+            except Exception as e:
+                logger.debug(f"    [CHART OCR] xref={xref} page={page_num}: {e}")
         doc.close()
+    except Exception as e:
+        logger.warning(f"  [CHART OCR] Failed to process page {page_num}: {e}")
+    return "\n".join(parts)
+
+
+def _detect_column_boundaries(x_centers: list[float], page_width: float) -> list[float]:
+    """
+    Statistically detect column boundaries from a list of X-center positions.
+
+    Instead of a fixed gap threshold, this computes the mean and standard
+    deviation of all gaps between consecutive unique X positions. Boundaries
+    are placed where the gap is an outlier — significantly above the mean
+    (mean + 1 standard deviation). This adapts automatically to any page
+    width, column count, or font size.
+
+    A noise floor of 2% of page width prevents micro-variations in text
+    alignment from being classified as column boundaries.
+    """
+    unique_x = sorted(set(round(x, 1) for x in x_centers))
+    if len(unique_x) < 2:
+        return []
+
+    gaps = [
+        (unique_x[i + 1] - unique_x[i], (unique_x[i] + unique_x[i + 1]) / 2)
+        for i in range(len(unique_x) - 1)
+    ]
+    sizes = [g[0] for g in gaps]
+    mean   = sum(sizes) / len(sizes)
+    var    = sum((s - mean) ** 2 for s in sizes) / len(sizes)
+    std    = var ** 0.5
+
+    # A gap qualifies as a column separator when it is an outlier AND
+    # exceeds the noise floor (2% of page width).
+    noise_floor = page_width * 0.02
+    threshold   = max(mean + std, noise_floor)
+
+    raw = [mid for size, mid in gaps if size > threshold]
+
+    # Merge boundaries within 5% of page width of each other
+    merged: list[float] = []
+    for b in raw:
+        if not merged or b - merged[-1] > page_width * 0.05:
+            merged.append(b)
+
+    return merged
+
+
+def _extract_columnar_layout(page) -> str:
+    """
+    Extract text from multi-column content (org charts, team pages, side-by-side
+    diagrams) by grouping text blocks into detected columns and reading each
+    column top-to-bottom independently.
+
+    Standard extractors (pymupdf4llm, sort=True) read left-to-right across ALL
+    columns simultaneously, interleaving them:
+        Opération* → CPO → CFO → Wim(n)Futurs → Talent → Facilities ...
+    This destroys parent→child relationships in org charts and person→role
+    pairings in team pages.
+
+    This function uses _detect_column_boundaries() — purely data-driven, no
+    hardcoded thresholds — to find where columns are, then outputs each column
+    vertically:
+        Opération* / Wim(n)Futurs / C/T Junior / ...
+        CPO / Talent / Paie et admin RH / ...
+        CFO / Facilities / Administration / ...
+
+    Returns empty string when no multi-column layout is detected.
+    """
+    raw = page.get_text("dict", flags=fitz.TEXT_PRESERVE_WHITESPACE)
+    text_blocks = []
+
+    for block in raw.get("blocks", []):
+        if block.get("type") != 0:  # skip image blocks
+            continue
+        lines_text = []
+        for line in block.get("lines", []):
+            spans_text = " ".join(
+                s["text"] for s in line.get("spans", []) if s["text"].strip()
+            )
+            if spans_text.strip():
+                lines_text.append(spans_text)
+        block_text = "\n".join(lines_text).strip()
+        if not block_text:
+            continue
+        x0, y0, x1, y1 = block["bbox"]
+        text_blocks.append({
+            "text":     block_text,
+            "x_center": (x0 + x1) / 2,
+            "y0":       y0,
+        })
+
+    if len(text_blocks) < 3:
+        return ""
+
+    boundaries = _detect_column_boundaries(
+        [b["x_center"] for b in text_blocks], page.rect.width
+    )
+
+    if not boundaries:
+        return ""  # single-column — default extraction already handles this
+
+    def assign_col(x: float) -> int:
+        for i, boundary in enumerate(boundaries):
+            if x <= boundary:
+                return i
+        return len(boundaries)
+
+    for block in text_blocks:
+        block["col"] = assign_col(block["x_center"])
+
+    num_cols = len(boundaries) + 1
+    columns: dict[int, list[str]] = {i: [] for i in range(num_cols)}
+    for block in sorted(text_blocks, key=lambda b: b["y0"]):
+        columns[block["col"]].append(block["text"])
+
+    parts = ["\n".join(columns[i]) for i in range(num_cols) if columns[i]]
+    return "\n\n".join(parts)
+
+
+def _table_to_markdown(table: list[list]) -> str:
+    """Convert a pdfplumber table (list of rows) to a GFM markdown table string."""
+    if not table or not table[0]:
+        return ""
+    cleaned = [[str(c).strip() if c is not None else "" for c in row] for row in table]
+    header = cleaned[0]
+    data   = cleaned[1:]
+    lines  = [
+        "| " + " | ".join(header) + " |",
+        "| " + " | ".join("---" for _ in header) + " |",
+    ]
+    for row in data:
+        padded = row + [""] * (len(header) - len(row))
+        lines.append("| " + " | ".join(padded) + " |")
+    return "\n".join(lines)
+
+
+def _extract_text_by_page_pdfplumber(pdf_path: str) -> list[dict]:
+    """
+    Fallback extractor using pdfplumber when pymupdf4llm is unavailable.
+    Tries both 'lines' and 'text' table strategies to catch bordered and
+    borderless tables, then uses layout-aware full-page text extraction.
+    """
+    try:
+        import pdfplumber
+    except ImportError:
+        logger.error("[INDEXER] pdfplumber not installed.")
+        return []
+
+    pages: list[dict] = []
+    try:
+        with pdfplumber.open(pdf_path) as pdf:
+            for i, plumber_page in enumerate(pdf.pages, start=1):
+                parts: list[str] = []
+
+                # Try bordered tables first, then borderless (stream strategy)
+                for v_strat, h_strat in [
+                    ("lines_strict", "lines_strict"),
+                    ("lines", "lines"),
+                    ("text", "text"),
+                ]:
+                    try:
+                        tables = plumber_page.extract_tables(
+                            table_settings={
+                                "vertical_strategy":   v_strat,
+                                "horizontal_strategy": h_strat,
+                            }
+                        )
+                        if tables:
+                            for tbl in tables:
+                                md = _table_to_markdown(tbl)
+                                if md:
+                                    parts.append(md)
+                            break  # stop once we find tables with any strategy
+                    except Exception:
+                        continue
+
+                try:
+                    raw = plumber_page.extract_text(layout=True, x_tolerance=3, y_tolerance=3)
+                    if raw and raw.strip():
+                        parts.append(raw.strip())
+                except Exception as e:
+                    logger.debug(f"    [TEXT] Page {i}: {e}")
+
+                full_text = "\n\n".join(p for p in parts if p.strip())
+
+                if not full_text.strip():
+                    logger.info(f"    Page {i} has no text layer — running RapidOCR…")
+                    try:
+                        doc     = fitz.open(pdf_path)
+                        fitz_pg = doc[i - 1]
+                        pix     = fitz_pg.get_pixmap(dpi=150)
+                        full_text = extract_text_with_ocr(pix)
+                        doc.close()
+                    except Exception as e:
+                        logger.warning(f"    [OCR] Page {i} failed: {e}")
+
+                if full_text.strip():
+                    pages.append({"text": full_text, "page": i})
     except Exception as e:
         logger.warning(f"Could not read {pdf_path}: {e}")
     return pages
+
+
+# ── Docling singleton ─────────────────────────────────────────────────────────
+_docling_converter = None
+
+def get_docling_converter():
+    """Lazy-load the Docling converter once and reuse it across all documents."""
+    global _docling_converter
+    if _docling_converter is None:
+        try:
+            from docling.document_converter import (
+                DocumentConverter, PdfFormatOption, InputFormat,
+            )
+            from docling.pipeline.standard_pdf_pipeline import (
+                ThreadedPdfPipelineOptions,
+            )
+
+            pipeline_options = ThreadedPdfPipelineOptions(
+                do_ocr=True,
+                do_table_structure=True,
+                generate_page_images=False,
+                generate_picture_images=False,
+            )
+            _docling_converter = DocumentConverter(
+                format_options={
+                    InputFormat.PDF: PdfFormatOption(
+                        pipeline_options=pipeline_options
+                    )
+                }
+            )
+            logger.info("[DOCLING] Converter ready (TableFormer + layout models loaded).")
+        except Exception as e:
+            logger.warning(f"[DOCLING] Init failed: {e}")
+    return _docling_converter
+
+
+def _extract_by_page_docling(pdf_path: str) -> list[dict]:
+    """
+    Extract text per page using Docling's ML pipeline.
+
+    - IBM TableFormer model: accurately reconstructs both bordered and
+      borderless tables as GFM markdown, including merged cells.
+    - Layout analysis model: understands multi-column documents, org charts,
+      and side-by-side content without any hardcoded spatial heuristics.
+    - Built-in OCR: handles scanned pages automatically.
+    - Figure/caption detection: extracts text associated with diagrams.
+
+    Returns [] on any failure so the caller can try the next extractor.
+    """
+    converter = get_docling_converter()
+    if converter is None:
+        return []
+
+    try:
+        from docling_core.types.doc import TableItem
+
+        result = converter.convert(pdf_path)
+        doc    = result.document
+
+        pages: dict[int, list[str]] = {}
+
+        for item, _level in doc.iterate_items():
+            if not getattr(item, "prov", None):
+                continue
+            page_no = item.prov[0].page_no  # 1-indexed
+
+            if isinstance(item, TableItem):
+                try:
+                    text = item.export_to_markdown()
+                except Exception:
+                    text = getattr(item, "text", "") or ""
+            else:
+                text = getattr(item, "text", "") or ""
+
+            text = text.strip()
+            if text:
+                pages.setdefault(page_no, []).append(text)
+
+        if not pages:
+            return []
+
+        logger.info(
+            f"  [DOCLING] Extracted {len(pages)} pages "
+            f"from {os.path.basename(pdf_path)}"
+        )
+        return [
+            {"text": "\n\n".join(texts), "page": p}
+            for p, texts in sorted(pages.items())
+        ]
+
+    except Exception as e:
+        logger.warning(f"  [DOCLING] Failed for {pdf_path}: {e}")
+        return []
+
+
+def _extract_by_page_pymupdf4llm(pdf_path: str) -> list[dict]:
+    """
+    Fallback extractor using pymupdf4llm + adaptive column-aware pass.
+    Used when Docling is unavailable or fails.
+    """
+    page_text_map: dict[int, str] = {}
+    try:
+        import pymupdf4llm
+        chunks = pymupdf4llm.to_markdown(pdf_path, page_chunks=True)
+        for chunk in chunks:
+            page_num = chunk["metadata"]["page"] + 1
+            text = chunk.get("text", "").strip()
+            if text:
+                page_text_map[page_num] = text
+        logger.info(f"  [pymupdf4llm] Extracted {len(page_text_map)} pages.")
+    except Exception as e:
+        logger.warning(f"  [pymupdf4llm] Failed: {e}. Using pdfplumber.")
+        return _extract_text_by_page_pdfplumber(pdf_path)
+
+    # Column-aware pass: groups text by detected column positions so
+    # org charts and team pages are not interleaved horizontally.
+    try:
+        doc = fitz.open(pdf_path)
+        for i in range(len(doc)):
+            col_text = _extract_columnar_layout(doc[i])
+            if col_text:
+                existing = page_text_map.get(i + 1, "")
+                page_text_map[i + 1] = col_text + ("\n\n" + existing if existing else "")
+        doc.close()
+    except Exception as e:
+        logger.warning(f"  [COLUMN] Column pass failed: {e}")
+
+    return [
+        {"text": t, "page": p}
+        for p, t in sorted(page_text_map.items()) if t.strip()
+    ]
+
+
+def _enrich_with_ocr(pdf_path: str, page_text_map: dict[int, str]) -> None:
+    """
+    In-place: supplements page_text_map with RapidOCR results.
+    - Runs OCR on every significant non-portrait image (charts, graphs, diagrams).
+    - Runs full-page OCR on pages that have no text layer at all.
+    """
+    try:
+        doc         = fitz.open(pdf_path)
+        total_pages = len(doc)
+        doc.close()
+    except Exception:
+        return
+
+    for page_num in range(1, total_pages + 1):
+        # Chart/graph image OCR
+        chart_text = _extract_chart_text_from_page(pdf_path, page_num)
+        if chart_text:
+            existing = page_text_map.get(page_num, "")
+            page_text_map[page_num] = (
+                existing + "\n\n[Images]\n" + chart_text
+            ).strip()
+
+        # Full-page OCR for pages with no text at all
+        if not page_text_map.get(page_num, "").strip():
+            logger.info(f"    Page {page_num}: no text layer — running full-page OCR.")
+            try:
+                doc     = fitz.open(pdf_path)
+                pix     = doc[page_num - 1].get_pixmap(dpi=150)
+                ocr_out = extract_text_with_ocr(pix)
+                doc.close()
+                if ocr_out and ocr_out.strip():
+                    page_text_map[page_num] = ocr_out
+                    logger.info(f"    → OCR: {len(ocr_out)} chars.")
+            except Exception as e:
+                logger.warning(f"    [OCR] Page {page_num}: {e}")
+
+
+def extract_text_by_page(pdf_path: str) -> list[dict]:
+    """
+    Full extraction pipeline per page.
+
+    Priority:
+      1. Docling  — ML layout + TableFormer + OCR (best quality)
+      2. pymupdf4llm + adaptive column detection  (fast fallback)
+      3. pdfplumber multi-strategy  (last resort)
+
+    All paths are then enriched with RapidOCR on embedded chart/graph images
+    and full-page OCR on any pages that still have no text.
+    """
+    # ── Primary: Docling ──────────────────────────────────────────────────────
+    pages = _extract_by_page_docling(pdf_path)
+
+    if not pages:
+        # ── Fallback: pymupdf4llm + column-aware ──────────────────────────────
+        pages = _extract_by_page_pymupdf4llm(pdf_path)
+
+    # Build mutable map for the OCR enrichment step
+    page_text_map: dict[int, str] = {p["page"]: p["text"] for p in pages}
+
+    # ── Supplement: chart image OCR + full-page OCR for empty pages ──────────
+    _enrich_with_ocr(pdf_path, page_text_map)
+
+    return [
+        {"text": page_text_map[p], "page": p}
+        for p in sorted(page_text_map)
+        if page_text_map[p].strip()
+    ]
 
 
 # ── CHANGE 4: Token-aware semantic chunking ───────────────────────────────────

@@ -810,15 +810,17 @@ def get_retrieval_pool():
     return _RETRIEVAL_POOL
 
 
-def get_cached_retrieval(search_query: str, allowed_collections: list[str]) -> list[dict] | None:
-    """Check Redis for exact query + permissions cache match to return in <5ms."""
+def get_cached_retrieval(search_query: str, allowed_collections: list[str], user_id: str = None) -> list[dict] | None:
+    """Check Redis for exact query + permissions + user cache match to return in <5ms."""
     try:
         from memory import get_redis
         r = get_redis()
         collections_str = ",".join(sorted(allowed_collections))
-        key_hash = hashlib.sha256(f"{search_query}:{collections_str}".encode("utf-8")).hexdigest()
+        # Include user_id so each user's uploaded-doc results are cached separately.
+        user_suffix = f":{user_id}" if user_id else ""
+        key_hash = hashlib.sha256(f"{search_query}:{collections_str}{user_suffix}".encode("utf-8")).hexdigest()
         cache_key = f"rag:cache:{key_hash}"
-        
+
         cached_data = r.get(cache_key)
         if cached_data:
             return json.loads(cached_data)
@@ -827,13 +829,14 @@ def get_cached_retrieval(search_query: str, allowed_collections: list[str]) -> l
     return None
 
 
-def set_cached_retrieval(search_query: str, allowed_collections: list[str], results: list[dict]) -> None:
-    """Store retrieved & reranked results in Redis with a 5-minute TTL."""
+def set_cached_retrieval(search_query: str, allowed_collections: list[str], results: list[dict], user_id: str = None) -> None:
+    """Store retrieved & reranked results in Redis with a TTL."""
     try:
         from memory import get_redis
         r = get_redis()
         collections_str = ",".join(sorted(allowed_collections))
-        key_hash = hashlib.sha256(f"{search_query}:{collections_str}".encode("utf-8")).hexdigest()
+        user_suffix = f":{user_id}" if user_id else ""
+        key_hash = hashlib.sha256(f"{search_query}:{collections_str}{user_suffix}".encode("utf-8")).hexdigest()
         cache_key = f"rag:cache:{key_hash}"
         ttl = getattr(config, "RAG_RETRIEVAL_CACHE_TTL", 1800)
         r.setex(cache_key, ttl, json.dumps(results))
@@ -885,6 +888,7 @@ def retrieve(
     history: list[dict] = None,
     top_k: int = None,
     score_threshold: float = None,
+    user_id: str = None,         # When provided, also searches the user_uploads collection
 ) -> list[dict]:
     """
     Query all permitted collections and return the top_k most relevant chunks.
@@ -907,8 +911,8 @@ def retrieve(
 
     permitted_collections = allowed_collections if allowed_collections else ["public"]
 
-    # Check cache
-    cached_results = get_cached_retrieval(search_query, permitted_collections)
+    # Check cache (keyed by query + collections + user_id)
+    cached_results = get_cached_retrieval(search_query, permitted_collections, user_id=user_id)
     if cached_results is not None:
         total_time = round((time.time() - t_start) * 1000, 2)
         logger.info(f"[OBSERVABILITY] RAG Cache Hit! Completed pipeline in {total_time}ms (Contextualization: {t_context}ms)")
@@ -1009,6 +1013,49 @@ def retrieve(
             
     t_query = round((time.time() - t_query_start) * 1000, 2)
 
+    # ── User-uploaded documents ───────────────────────────────────────────────
+    # Query the shared user_uploads collection filtered by user_id metadata.
+    # This runs after the parallel queries so it never blocks normal retrieval.
+    if user_id:
+        try:
+            user_collection = client.get_collection(
+                name="user_uploads",
+                embedding_function=gemini_ef,
+            )
+            u_count = user_collection.count()
+            if u_count > 0:
+                u_k = min(top_k_retrieve, u_count)
+                u_kwargs: dict = {
+                    "n_results": u_k,
+                    "where": {"user_id": user_id},
+                    "include": ["documents", "metadatas", "distances"],
+                }
+                if query_vector is not None:
+                    u_resp = user_collection.query(query_embeddings=[query_vector], **u_kwargs)
+                else:
+                    u_resp = user_collection.query(query_texts=[search_query], **u_kwargs)
+
+                for doc, meta, dist in zip(
+                    u_resp["documents"][0],
+                    u_resp["metadatas"][0],
+                    u_resp["distances"][0],
+                ):
+                    if dist <= score_threshold:
+                        results.append({
+                            "text": doc,
+                            "source": meta.get("source", "unknown"),
+                            "folder": "user_uploads",
+                            "page": meta.get("page", None),
+                            "score_cosine": round(dist, 4),
+                        })
+
+                upload_count = sum(1 for r in results if r.get("folder") == "user_uploads")
+                if upload_count:
+                    logger.info(f"[RETRIEVER] +{upload_count} user-upload chunk(s) for {user_id[:20]}...")
+        except Exception as e:
+            # Collection doesn't exist yet — normal before first upload
+            logger.debug(f"[RETRIEVER] user_uploads skipped: {e}")
+
     if not results:
         return []
 
@@ -1035,8 +1082,8 @@ def retrieve(
         results.sort(key=lambda x: x["score_cosine"])
     t_rerank = round((time.time() - t_rerank_start) * 1000, 2)
 
-    # Cache the complete list
-    set_cached_retrieval(search_query, permitted_collections, results)
+    # Cache the complete list (includes user-upload chunks, keyed by user_id)
+    set_cached_retrieval(search_query, permitted_collections, results, user_id=user_id)
 
     # 6. Observability
     t_total = round((time.time() - t_start) * 1000, 2)

@@ -3,6 +3,8 @@ import { auth } from "@/auth";
 import { getFeaturesForCategory } from "@/actions/role";
 import { getChatHistory, saveChatMessage } from "@/actions/chat";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(req: NextRequest) {
     try {
         const { message, sessionId } = await req.json();
@@ -46,8 +48,9 @@ export async function POST(req: NextRequest) {
                 allowed_collections: allowed_collections,
                 history: formattedHistory,
                 user_id: session?.user?.email,
-                session_id: sessionId
+                session_id: sessionId,
             }),
+            signal: req.signal,  // propagate browser abort → closes Python connection immediately
         });
 
         if (!ragResponse.ok) {
@@ -69,26 +72,30 @@ export async function POST(req: NextRequest) {
             let streamSources: any[] = [];
             let buffer = "";
 
+            // When the browser cancels (Stop button), immediately stop reading from Python.
+            const onAbort = () => reader.cancel().catch(() => {});
+            req.signal.addEventListener("abort", onAbort, { once: true });
+
             try {
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) {
-                        // 5. Persistence: Always save the chat history on our end after stream completes
-                        if (sessionId) {
+                        // 5. Persistence: save only if the stream completed normally (not aborted)
+                        if (!req.signal.aborted && sessionId) {
                             await saveChatMessage("user", message, sessionId).catch(err => console.error("Save Error (User):", err));
                             await saveChatMessage("assistant", fullAnswer, sessionId, streamSources).catch(err => console.error("Save Error (AI):", err));
                         }
                         await writer.close();
                         break;
                     }
-                    
+
                     // Decode for accumulation
                     const chunkText = decoder.decode(value, { stream: true });
                     buffer += chunkText;
-                    
+
                     const lines = buffer.split('\n');
                     buffer = lines.pop() || '';
-                    
+
                     for (const line of lines) {
                         if (line.trim() === '') continue;
                         try {
@@ -102,13 +109,15 @@ export async function POST(req: NextRequest) {
                             console.error("[ROUTE.TS] Failed to parse line from Python RAG:", line);
                         }
                     }
-                    
+
                     // Forward raw bytes directly to client immediately
                     await writer.write(value);
                 }
             } catch (error) {
                 console.error("Stream processing error:", error);
                 await writer.abort(error);
+            } finally {
+                req.signal.removeEventListener("abort", onAbort);
             }
         })();
 
@@ -116,7 +125,8 @@ export async function POST(req: NextRequest) {
             headers: {
                 "Content-Type": "application/x-ndjson",
                 "Cache-Control": "no-cache, no-transform",
-                "Connection": "keep-alive"
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
             }
         });
 

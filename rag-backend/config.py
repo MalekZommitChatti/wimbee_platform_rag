@@ -73,6 +73,10 @@ GENERATION_TEMPERATURE = 0.2   # low = more factual, less creative
 MAX_OUTPUT_TOKENS      = 2048 # adjust based on how long your answers should be
 MAX_CONTEXT_CHARS      = 12000 # tune up if answers feel incomplete
 
+# ── Chart / image indexing ────────────────────────────────────────────────────
+# Minimum image dimensions (px) — smaller images are skipped (icons, logos).
+VISION_MIN_IMAGE_PX = 150
+
 # ── Cache TTLs ────────────────────────────────────────────────────────────────
 # Documents change only on sync_bucket() runs. Safe to cache longer than 5 min.
 RAG_RETRIEVAL_CACHE_TTL = 1800  # 30 min — retrieval results (chunks from ChromaDB)

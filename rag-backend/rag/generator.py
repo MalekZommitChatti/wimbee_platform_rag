@@ -258,7 +258,11 @@ def _build_context_block(retrieved_chunks: list[dict], max_chars: int = None) ->
         if source_name not in unique_sources_map:
             idx = len(ordered_sources) + 1
             unique_sources_map[source_name] = idx
-            ordered_sources.append({"source": source_name, "pages": set()})
+            ordered_sources.append({
+                "source": source_name,
+                "pages":  set(),
+                "folder": chunk.get("folder", ""),   # Supabase bucket — used to build signed URLs
+            })
 
         idx = unique_sources_map[source_name]
         if page:
@@ -306,6 +310,12 @@ def generate_answer(
         reformat_prompt = f"""Read the user's request and reformat the content accordingly.
 Change ONLY the presentation — do NOT add, remove, or alter any information.
 {lang_rule}
+
+If the requested format is a TABLE, use complete GFM markdown syntax — three mandatory parts:
+  | Header A  | Header B  |
+  |-----------|-----------|   ← separator row — NEVER omit this line
+  | Value 1   | Value 2   |
+Every row must start and end with |. Do NOT wrap the table in a code block.
 
 USER REQUEST: {query}
 
@@ -372,6 +382,31 @@ an email or letter (e.g. "write me an email", "rédige un courriel", "écris une
 
 ---
 
+## RULE 1b — TABLE SYNTAX (MANDATORY when outputting a table)
+Always use complete GFM (GitHub Flavored Markdown) table syntax — three parts, in this exact order:
+
+1. **Header row**   → `| Column A | Column B | Column C |`
+2. **Separator row** → `|----------|----------|----------| `   ← **NEVER OMIT THIS LINE**
+3. **Data rows**    → `| Value 1  | Value 2  | Value 3  |`
+
+Full example:
+```
+| Fonction          | Département       | Responsable |
+|-------------------|-------------------|-------------|
+| Direction         | Présidence        | PDG         |
+| Ressources Humaines | RH              | DRH         |
+| Finance           | Contrôle de gestion | DAF       |
+```
+
+Strict rules:
+- The separator row (line 2) is **required** — the table will not render without it.
+- Every row must start and end with `|`.
+- Use ` :--- ` for left-align, ` ---: ` for right-align, ` :---: ` for center (optional).
+- Do NOT wrap the table in a code block (no triple backticks around it).
+- After the last data row, add one blank line before continuing prose.
+
+---
+
 ## RULE 2 — USE ONLY PROVIDED INFORMATION
 - Company facts (HR, policies, procedures, org charts): use ONLY the Context documents.
 - Conversation references ("it", "that", "lui", "ce document"): use history to resolve them.
@@ -424,6 +459,7 @@ When documents seem to conflict, use judgment to pick the best match for the int
 {summary}
 """
 
+    # ── No context at all → polite refusal ──────────────────────────────────
     if not retrieved_chunks:
         ans = "Désolé, je n'ai pas d'information à ce sujet dans les documents auxquels j'ai accès."
         if stream:
