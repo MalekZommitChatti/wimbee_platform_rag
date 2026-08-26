@@ -1,4 +1,10 @@
-export default function InnovationLabPage() {
+import ForbiddenPage from "@/app/forbidden/page";
+import { checkAccessOrAdmin } from "@/actions/role";
+
+export default async function InnovationLabPage() {
+    const allowed = await checkAccessOrAdmin('innovation');
+    if (!allowed) return <ForbiddenPage />;
+
     return (
         <div className="space-y-6">
             <div className="flex items-center justify-between">

@@ -1,4 +1,10 @@
-export default function CSRPage() {
+import ForbiddenPage from "@/app/forbidden/page";
+import { checkAccessOrAdmin } from "@/actions/role";
+
+export default async function CSRPage() {
+    const allowed = await checkAccessOrAdmin('csr');
+    if (!allowed) return <ForbiddenPage />;
+
     return (
         <div className="space-y-6">
             <div className="flex items-center justify-between">

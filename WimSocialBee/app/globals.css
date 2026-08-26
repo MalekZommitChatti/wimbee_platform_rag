@@ -64,39 +64,43 @@
   --radius: 0.75rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #1c1917;
-    /* Warm dark background */
-    --foreground: #fafaf9;
-    /* Warm off-white */
+/* Dark mode via next-themes class strategy */
+.dark {
+  --background: #1c1917;
+  /* Warm dark background */
+  --foreground: #fafaf9;
+  /* Warm off-white */
 
-    --primary: #fafaf9;
-    /* Light text in dark mode */
-    --primary-foreground: #0a0a0a;
+  --primary: #fafaf9;
+  /* Light text in dark mode */
+  --primary-foreground: #0a0a0a;
 
-    --secondary: #292524;
-    /* Warm dark gray */
-    --secondary-foreground: #fafaf9;
-    /* Warm off-white */
+  --secondary: #292524;
+  /* Warm dark gray */
+  --secondary-foreground: #fafaf9;
+  /* Warm off-white */
 
-    --muted: #262626;
-    /* Warm muted dark */
-    --muted-foreground: #a8a29e;
-    /* Warm medium gray */
+  --muted: #262626;
+  /* Warm muted dark */
+  --muted-foreground: #a8a29e;
+  /* Warm medium gray */
 
-    --accent: #b5aa9d;
-    /* Lighter taupe for dark mode */
-    --accent-foreground: #0a0a0a;
+  --accent: #b5aa9d;
+  /* Lighter taupe for dark mode */
+  --accent-foreground: #0a0a0a;
 
-    --card: #262626;
-    /* Warm card background */
-    --card-foreground: #fafaf9;
+  --card: #262626;
+  /* Warm card background */
+  --card-foreground: #fafaf9;
 
-    --border: #3f3f46;
-    /* Warm border */
-    --input: #3f3f46;
-  }
+  --border: #3f3f46;
+  /* Warm border */
+  --input: #3f3f46;
+}
+
+/* Logo filter: invert in dark mode so logo is visible on dark backgrounds */
+.dark .logo-adaptive {
+  filter: invert(1) brightness(1.1);
 }
 
 body {
@@ -107,7 +111,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom Scrollbar - Hidden but scrollable */
+/* Custom Scrollbar - hidden when `.no-scrollbar` present */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -147,21 +151,47 @@ body {
 }
 
 /* Smooth scrolling */
-html {
-  scroll-behavior: smooth;
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-html::-webkit-scrollbar {
-  display: none;
+/* Thin, subtle page scrollbar (modern browsers) */
+:root {
+  --scrollbar-bg: transparent;
+  --scrollbar-thumb: rgba(15, 15, 15, 0.12);
+  --scrollbar-thumb-hover: rgba(15, 15, 15, 0.18);
 }
 
-body {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+.dark {
+  --scrollbar-thumb: rgba(255, 255, 255, 0.10);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.16);
 }
-body::-webkit-scrollbar {
-  display: none;
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-bg);
+}
+
+/* WebKit browsers */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
 }
 
 /* Better mobile text rendering */

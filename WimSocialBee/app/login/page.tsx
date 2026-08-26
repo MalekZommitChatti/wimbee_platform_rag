@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Hexagon, Mail, Lock, ArrowRight, Sparkles } from "lucide-react";
+import { Eye, EyeOff, Mail, Lock, ArrowRight, Sparkles } from "lucide-react";
+import Image from "next/image";
 
 export default function LoginPage() {
     const router = useRouter();
@@ -87,24 +88,16 @@ export default function LoginPage() {
                 />
 
                 {/* Logo */}
-                <div className="relative z-10 flex items-center gap-3">
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            width: "44px",
-                            height: "44px",
-                            borderRadius: "12px",
-                            background: "linear-gradient(135deg, #6366f1, #8b5cf6)",
-                            boxShadow: "0 4px 20px rgba(99,102,241,0.4)",
-                        }}
-                    >
-                        <Hexagon className="h-6 w-6 text-white fill-white" />
-                    </div>
-                    <span style={{ color: "#fff", fontSize: "20px", fontWeight: 700, letterSpacing: "-0.02em" }}>
-                        Wimbee Together
-                    </span>
+                <div className="relative z-10">
+                    <Image
+                        src="/image/logo/wimbee-logo.png"
+                        alt="Wimbee Together"
+                        width={180}
+                        height={50}
+                        className="h-auto w-44"
+                        style={{ filter: "invert(1) brightness(1.2)" }}
+                        priority
+                    />
                 </div>
 
                 {/* Center content */}
@@ -188,23 +181,15 @@ export default function LoginPage() {
             >
                 <div style={{ width: "100%", maxWidth: "400px" }}>
                     {/* Mobile logo */}
-                    <div className="flex lg:hidden items-center gap-2 mb-10">
-                        <div
-                            style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                width: "36px",
-                                height: "36px",
-                                borderRadius: "10px",
-                                background: "linear-gradient(135deg, #6366f1, #8b5cf6)",
-                            }}
-                        >
-                            <Hexagon className="h-5 w-5 text-white fill-white" />
-                        </div>
-                        <span style={{ fontSize: "18px", fontWeight: 700, color: "var(--foreground)" }}>
-                            Wimbee Together
-                        </span>
+                    <div className="flex lg:hidden items-center mb-10">
+                        <Image
+                            src="/image/logo/wimbee-logo.png"
+                            alt="Wimbee Together"
+                            width={160}
+                            height={44}
+                            className="h-auto w-40 logo-adaptive"
+                            priority
+                        />
                     </div>
 
                     {/* Heading */}

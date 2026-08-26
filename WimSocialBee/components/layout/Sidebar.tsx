@@ -4,12 +4,14 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { Home, Users, Bot, Settings, LogOut, UserCog, ShieldAlert, Lightbulb, MessageCircleQuestion, X, FileText, Calendar, Clock, Heart, Briefcase, FlaskConical, Star, Mail, ChevronDown, ChevronUp } from "lucide-react";
+import { Home, Users, Bot, Settings, LogOut, UserCog, ShieldAlert, Lightbulb, MessageCircleQuestion, X, FileText, Calendar, Clock, Heart, Briefcase, FlaskConical, Star, Mail, ChevronDown, ChevronUp, MessageSquare, Megaphone } from "lucide-react";
 import Image from "next/image";
 
 const mainNavigation = [
   { name: "Feed", href: "/", icon: Home },
   { name: "My Network", href: "/network", icon: Users },
+  { name: "Announcements", href: "/announcements", icon: Megaphone },
+  { name: "Messages", href: "/messages", icon: MessageSquare },
   { name: "Settings", href: "/settings", icon: Settings },
 ];
 
@@ -42,8 +44,10 @@ const innovationLabNavigation = [
 ];
 
 const adminNavigation = [
-  { name: "User Management", href: "/admin/users", icon: UserCog },
-  { name: "Role Management", href: "/admin/roles", icon: ShieldAlert },
+  { name: "User Management", href: "/admin/users", icon: UserCog, key: 'admin.users' },
+  { name: "Role Management", href: "/admin/roles", icon: ShieldAlert, key: 'admin.roles' },
+  { name: "Groups Management", href: "/admin/groups", icon: Users, key: 'admin.groups' },
+  { name: "Announcements", href: "/admin/announcements", icon: Megaphone, key: 'admin.announcements' },
 ];
 
 interface SidebarProps {
@@ -54,7 +58,7 @@ interface SidebarProps {
 export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  
+
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     menu: true,
     management: true,
@@ -74,6 +78,14 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
       try {
         const { getAccessForCurrentUser } = await import("@/actions/role");
         const access = await getAccessForCurrentUser();
+        // Normalize allowed_subcategories to an array if the DB driver returned JSON string
+        if (access && access.allowed_subcategories && typeof access.allowed_subcategories === 'string') {
+          try {
+            access.allowed_subcategories = JSON.parse(access.allowed_subcategories);
+          } catch (e) {
+            access.allowed_subcategories = [];
+          }
+        }
         setPermissions(access);
       } catch (error) {
         console.error("Failed to fetch sidebar permissions:", error);
@@ -97,9 +109,10 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
     // Admins see everything
     if (permissions?._admin) return true;
     // If no specific restrictions are set (empty array), show the section by default
-    if (!permissions?.allowed_subcategories || permissions.allowed_subcategories.length === 0) return true;
+    const allowedSubs = permissions?.allowed_subcategories;
+    if (!allowedSubs || (Array.isArray(allowedSubs) && allowedSubs.length === 0)) return true;
     // Otherwise, check if explicitly allowed
-    return permissions.allowed_subcategories.includes(sectionKey);
+    return Array.isArray(allowedSubs) && allowedSubs.includes(sectionKey);
   };
 
   const handleLogout = () => {
@@ -144,13 +157,12 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
         <div className="flex h-full flex-col px-3 py-4">
           <div className="mb-6 flex items-center justify-between px-2.5">
             <Link href="/">
-              <Image
-                src="/wimbee-logo.png"
+              <img
+                src="/image/logo/wimbee-logo.png"
                 alt="WimBee Logo"
                 width={180}
                 height={50}
-                className="h-auto w-44"
-                priority
+                style={{ display: "block" }}
               />
             </Link>
             {/* Mobile close button */}
@@ -165,7 +177,7 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
           <div className="flex-1 overflow-y-auto -mx-3 px-3 space-y-6 scrollbar-hide">
             {isVisible('menu') && (
               <div>
-                <button 
+                <button
                   onClick={() => toggleSection('menu')}
                   className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
                 >
@@ -182,7 +194,7 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
 
             {isVisible('management') && (
               <div>
-                <button 
+                <button
                   onClick={() => toggleSection('management')}
                   className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
                 >
@@ -199,7 +211,7 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
 
             {isVisible('people') && (
               <div>
-                <button 
+                <button
                   onClick={() => toggleSection('people')}
                   className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
                 >
@@ -216,7 +228,7 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
 
             {isVisible('csr') && (
               <div>
-                <button 
+                <button
                   onClick={() => toggleSection('csr')}
                   className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
                 >
@@ -233,7 +245,7 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
 
             {isVisible('sales') && (
               <div>
-                <button 
+                <button
                   onClick={() => toggleSection('sales')}
                   className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
                 >
@@ -250,7 +262,7 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
 
             {isVisible('innovation') && (
               <div>
-                <button 
+                <button
                   onClick={() => toggleSection('innovation')}
                   className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
                 >
@@ -267,7 +279,7 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
 
             {isVisible('tools') && (
               <div>
-                <button 
+                <button
                   onClick={() => toggleSection('tools')}
                   className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
                 >
@@ -282,9 +294,9 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
               </div>
             )}
 
-            {permissions?._admin && (
+            {(permissions?._admin || (permissions?.allowed_admin_pages && permissions.allowed_admin_pages.length > 0)) && (
               <div>
-                <button 
+                <button
                   onClick={() => toggleSection('admin')}
                   className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
                 >
@@ -293,7 +305,13 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
                 </button>
                 {expandedSections.admin && (
                   <ul className="space-y-1 font-medium">
-                    {adminNavigation.map(renderNavigationItem)}
+                    {adminNavigation.map(item => {
+                      // Admins see everything; delegated roles see only allowed_admin_pages
+                      const key = (item as any).key;
+                      const allowedAdmin = permissions?._admin || (Array.isArray(permissions?.allowed_admin_pages) && permissions.allowed_admin_pages.includes(key));
+                      if (!allowedAdmin) return null;
+                      return renderNavigationItem(item as any);
+                    })}
                   </ul>
                 )}
               </div>

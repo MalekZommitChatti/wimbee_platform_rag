@@ -1,14 +1,31 @@
-import { getPosts, createPost, deletePost, updatePost, toggleLike, addComment, getComments } from "@/actions/post";
+import { getPosts, getPostById, createPost, deletePost, updatePost, toggleLike, addComment, getComments, deleteComment, getPostsByUser, getCommentsByUser, getPostsByHashtag as getPostsByHashtagAction } from "@/actions/post";
 import { Post } from "@/types/types";
 
+export const POSTS_PAGE_SIZE = 8;
+export const COMMENTS_PAGE_SIZE = 3;
+
+export interface CommentItem {
+    id: string | number;
+    text: string;
+    author: string;
+    authorId?: string;
+    avatar: string;
+    gifUrl?: string;
+    time: string;
+}
+
 class PostService {
-    async getAllPosts(): Promise<Post[]> {
-        return await getPosts();
+    async getPostsPage(offset: number, limit: number = POSTS_PAGE_SIZE): Promise<{ posts: Post[]; hasMore: boolean }> {
+        return await getPosts({ offset, limit });
     }
 
-    async createPost(content: string, author: Post["author"], image?: string) {
+    async getPostById(id: string): Promise<any> {
+        return await getPostById(id);
+    }
+
+    async createPost(content: string, author: Post["author"], image?: string, gifUrl?: string, audience: "public" | "groups" = "public", groupIds: string[] = []) {
         // Author argument is ignored as server action uses session user
-        return await createPost(content, image);
+        return await createPost(content, image, gifUrl, audience, groupIds);
     }
 
     async deletePost(id: string): Promise<void> {
@@ -23,12 +40,32 @@ class PostService {
         await toggleLike(postId);
     }
 
-    async addComment(postId: string, content: string): Promise<any> {
-        return await addComment(postId, content);
+    async addComment(postId: string, content: string, gifUrl?: string): Promise<any> {
+        return await addComment(postId, content, gifUrl);
     }
 
-    async getComments(postId: string): Promise<any[]> {
-        return await getComments(postId);
+    async deleteComment(commentId: string): Promise<void> {
+        await deleteComment(commentId);
+    }
+
+    async getCommentsPage(
+        postId: string,
+        offset: number,
+        limit: number = COMMENTS_PAGE_SIZE
+    ): Promise<{ comments: CommentItem[]; hasMore: boolean }> {
+        return await getComments(postId, { offset, limit });
+    }
+
+    async getPostsByUser(userId: string, offset: number = 0, limit: number = POSTS_PAGE_SIZE) {
+        return await getPostsByUser(userId, { offset, limit });
+    }
+
+    async getCommentsByUser(userId: string, offset: number = 0, limit: number = 12) {
+        return await getCommentsByUser(userId, { offset, limit });
+    }
+
+    async getPostsByHashtag(hashtag: string, offset: number = 0, limit: number = POSTS_PAGE_SIZE) {
+        return await getPostsByHashtagAction(hashtag, { offset, limit });
     }
 }
 

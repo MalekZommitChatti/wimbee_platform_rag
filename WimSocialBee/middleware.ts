@@ -5,12 +5,15 @@ export default auth((req) => {
     const { nextUrl } = req;
     const isLoggedIn = !!req.auth;
     const isLoginPage = nextUrl.pathname === "/login";
-    
-    if (!isLoggedIn && !isLoginPage) {
+    const isPublicPost = /^\/post\/[^/]+$/.test(nextUrl.pathname);
+
+    if (!isLoggedIn && !isLoginPage && !isPublicPost) {
         return Response.redirect(new URL("/login", nextUrl));
     }
 })
 
 export const config = {
-    matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
-}
+    matcher: ["/((?!api|image|_next/static|_next/image|favicon.ico).*)"],
+};
+
+

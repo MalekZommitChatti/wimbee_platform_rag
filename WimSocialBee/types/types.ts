@@ -21,10 +21,13 @@ export interface CategoryAccess {
     allowed_tools: string[];
     allowed_prompts: string[];
     allowed_subcategories: string[];
+    allowed_admin_pages?: string[];
     allowed_ask_wimbee: string[];
     created_at?: string;
     updated_at?: string;
 }
+
+export type AIToolType = "web" | "desktop" | "both";
 
 export interface AITool {
     id: string;
@@ -33,11 +36,17 @@ export interface AITool {
     icon: LucideIcon;
     color: string;
     href: string;
+    webUrl?: string | null;
+    type?: AIToolType;
+    launchUrl?: string | null;
+    downloadUrl?: string | null;
+    iconName?: string;
 }
 
 export interface Post {
     id: string;
     author: {
+        id?: string;
         name: string;
         role: string;
         avatar: string;
@@ -48,6 +57,9 @@ export interface Post {
     hasLiked?: boolean;
     comments: number;
     image?: string;
+    gifUrl?: string;
+    audience?: "public" | "groups";
+    groups?: { id: string; name: string; color: string }[];
 }
 
 export interface SearchResult {
@@ -59,3 +71,13 @@ export interface SearchResult {
     icon?: LucideIcon;
     href: string;
 }
+
+export interface PushSubscriptionRecord {
+    id: string;
+    user_id: string;
+    token: string;
+    is_active: boolean;
+    created_at?: string;
+    updated_at?: string;
+}
+

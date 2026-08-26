@@ -2,10 +2,6 @@ const baseUrl = process.env.ORANGEHRM_BASE_URL as string;
 const clientId = process.env.ORANGEHRM_CLIENT_ID as string;
 const clientSecret = process.env.ORANGEHRM_CLIENT_SECRET as string;
 
-if (!baseUrl || !clientId || !clientSecret) {
-    throw new Error("Missing OrangeHRM OAuth environment variables.");
-}
-
 type TokenResponse = {
     access_token: string;
     token_type?: string;
@@ -14,6 +10,9 @@ type TokenResponse = {
 };
 
 async function getOrangeAccessToken(): Promise<string> {
+    if (!baseUrl || !clientId || !clientSecret) {
+        throw new Error("Missing OrangeHRM OAuth environment variables.");
+    }
     const tokenUrl = `${baseUrl}/oauth/issueToken`;
 
     console.log("TOKEN URL =", tokenUrl);

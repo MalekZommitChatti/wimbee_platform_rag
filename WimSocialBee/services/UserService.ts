@@ -38,6 +38,8 @@ class UserService {
         // Map partial updates to the expected format in server action
         const result = await updateUser(id, {
             name: updates.name,
+            email: updates.email,
+            role: updates.role,
             jobTitle: updates.jobTitle,
             image: updates.avatar,
             category: updates.category,

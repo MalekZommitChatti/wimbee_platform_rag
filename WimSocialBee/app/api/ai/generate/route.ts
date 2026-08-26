@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
 
         // 2. Fetch recent chat history from DB for RAG memory
         const history = sessionId ? await getChatHistory(sessionId, 10) : []; 
-        const formattedHistory = history.map(msg => ({
+        const formattedHistory = history.map((msg: any) => ({
             role: (msg.role === "model" || msg.role === "assistant") ? "assistant" : "user",
             content: msg.content
         }));
@@ -82,8 +82,8 @@ export async function POST(req: NextRequest) {
                     if (done) {
                         // 5. Persistence: save only if the stream completed normally (not aborted)
                         if (!req.signal.aborted && sessionId) {
-                            await saveChatMessage("user", message, sessionId).catch(err => console.error("Save Error (User):", err));
-                            await saveChatMessage("assistant", fullAnswer, sessionId, streamSources).catch(err => console.error("Save Error (AI):", err));
+                            await saveChatMessage(sessionId, "user", message).catch((err: any) => console.error("Save Error (User):", err));
+                            await saveChatMessage(sessionId, "assistant", fullAnswer, streamSources).catch((err: any) => console.error("Save Error (AI):", err));
                         }
                         await writer.close();
                         break;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { getCategoryAccesses, updateCategoryAccess, CategoryFeatureKeys } from "@/actions/role";
 import { getTools } from "@/actions/tool";
 import { getPrompts } from "@/actions/prompt";
@@ -36,6 +37,9 @@ export function RoleManagement() {
     const [loading, setLoading]               = useState(true);
     const [saving, setSaving]                 = useState<string | null>(null);
     const [selected, setSelected]             = useState<UserCategory>("Top Management");
+    const [statusMessage, setStatusMessage]   = useState<{ type: 'success' | 'error', text: string } | null>(null);
+
+    const router = useRouter();
 
     useEffect(() => { loadAll(); }, []);
 
@@ -51,6 +55,7 @@ export function RoleManagement() {
             setAvailablePrompts([...new Set(prompts.map((p: any) => p.category as string).filter(Boolean))]);
         } catch (err) {
             console.error(err);
+            setStatusMessage({ type: 'error', text: 'Failed to load role configuration' });
         } finally {
             setLoading(false);
         }
@@ -60,11 +65,12 @@ export function RoleManagement() {
         const config = accessList.find(c => c.category === category);
         if (!config) return;
 
-        const current = [...(config[feature] || [])];
+        const current = Array.isArray(config[feature]) ? [...config[feature]] : [];
         const next = current.includes(value)
             ? current.filter(i => i !== value)
             : [...current, value];
 
+        // Optimistically update UI
         setAccessList(prev => prev.map(c =>
             c.category === category ? { ...c, [feature]: next } : c
         ));
@@ -72,10 +78,18 @@ export function RoleManagement() {
         try {
             setSaving(`${category}-${feature}-${value}`);
             await updateCategoryAccess(category, feature, next);
-        } catch {
+            setStatusMessage({ type: 'success', text: 'Permissions saved' });
+            // Refresh server components / sidebar to reflect new permissions
+            try { router.refresh(); } catch (e) { /* ignore */ }
+        } catch (err: any) {
+            console.error('[RoleManagement] update failed', err);
+            // Revert UI and reload authoritative data
             await loadAll();
+            setStatusMessage({ type: 'error', text: err?.message || 'Failed to save permissions' });
         } finally {
             setSaving(null);
+            // clear status message after a short delay
+            setTimeout(() => setStatusMessage(null), 3000);
         }
     };
 
@@ -117,6 +131,11 @@ export function RoleManagement() {
             <div>
                 <h1 className="text-3xl font-bold tracking-tight text-foreground">Role Restrictions</h1>
                 <p className="mt-1 text-muted-foreground">Configure feature access per user category</p>
+                {statusMessage && (
+                    <div className={`mt-3 inline-flex items-center rounded-md px-3 py-1 text-sm font-medium ${statusMessage.type === 'success' ? 'bg-green-100 text-green-800' : 'bg-rose-100 text-rose-800'}`}>
+                        {statusMessage.text}
+                    </div>
+                )}
             </div>
 
             <div className="flex gap-6 items-start">
@@ -225,6 +244,20 @@ export function RoleManagement() {
                             saving={saving}
                             savingPrefix={`${selected}-allowed_subcategories`}
                             emptyMessage=""
+                        />
+
+                        {/* Admin pages delegation */}
+                        <PermissionSection
+                            icon={<ShieldCheck className="h-4 w-4" />}
+                            title="Admin Pages"
+                            description="Delegate specific admin pages to this category (admins always keep full access)."
+                            items={["admin.users", "admin.roles"]}
+                            itemLabels={{"admin.users": "User Management", "admin.roles": "Role Management"}}
+                            selectedItems={config.allowed_admin_pages || []}
+                            onToggle={val => handleToggle(selected, "allowed_admin_pages", val)}
+                            saving={saving}
+                            savingPrefix={`${selected}-allowed_admin_pages`}
+                            emptyMessage="No admin pages available to delegate"
                         />
                     </div>
                 </div>

@@ -1,7 +1,8 @@
-import { getPrompts, createPrompt, deletePrompt } from "@/actions/prompt";
+import { getPrompts, createPrompt, deletePrompt, getPromptsByHashtag as getPromptsByHashtagAction } from "@/actions/prompt";
 
 export interface Prompt {
     id: string;
+    authorId: string;
     title: string;
     content: string;
     category: string;
@@ -13,6 +14,7 @@ class PromptsService {
         const prompts = await getPrompts();
         return prompts.map((p: any) => ({
             id: p.id,
+            authorId: p.authorId,
             title: p.title,
             content: p.content,
             category: p.category,
@@ -20,7 +22,7 @@ class PromptsService {
         }));
     }
 
-    async createPrompt(promptData: Omit<Prompt, "id">): Promise<Prompt> {
+    async createPrompt(promptData: Omit<Prompt, "id" | "authorId">): Promise<Prompt> {
         const prompt = await createPrompt({
             ...promptData,
             tags: promptData.tags.join(","),
@@ -28,6 +30,7 @@ class PromptsService {
 
         return {
             id: prompt.id,
+            authorId: prompt.authorId,
             title: prompt.title,
             content: prompt.content,
             category: prompt.category,
@@ -43,6 +46,18 @@ class PromptsService {
             console.error("Failed to delete prompt:", error);
             return false;
         }
+    }
+
+    async getPromptsByHashtag(hashtag: string): Promise<Prompt[]> {
+        const prompts = await getPromptsByHashtagAction(hashtag);
+        return prompts.map((p: any) => ({
+            id: p.id,
+            authorId: p.authorId,
+            title: p.title,
+            content: p.content,
+            category: p.category,
+            tags: p.tags.split(",").filter((t: string) => t.length > 0),
+        }));
     }
 }
 

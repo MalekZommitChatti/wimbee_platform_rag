@@ -3,6 +3,8 @@ import Credentials from "next-auth/providers/credentials"
 import { supabase } from "@/lib/supabase"
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+    secret: process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET,
+    trustHost: true,
     providers: [
         Credentials({
             name: "Credentials",
@@ -82,9 +84,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             const isLoggedIn = !!auth?.user
             const isOnDashboard =
                 nextUrl.pathname.startsWith("/") && nextUrl.pathname !== "/login"
+            const isPublicPost = /^\/post\/[^/]+$/.test(nextUrl.pathname)
 
             if (isOnDashboard) {
-                if (isLoggedIn) return true
+                if (isLoggedIn || isPublicPost) return true
                 return false // Redirect unauthenticated users to login page
             } else if (isLoggedIn) {
                 return Response.redirect(new URL("/", nextUrl))

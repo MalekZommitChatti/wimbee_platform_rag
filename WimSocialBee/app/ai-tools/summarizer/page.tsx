@@ -1,5 +1,10 @@
-import { SummarizerTool } from "@/components/ai/SummarizerTool";
+import ForbiddenPage from "@/app/forbidden/page";
+import SummarizerClient from "@/components/ai/SummarizerClient";
+import { checkAccessOrAdmin } from "@/actions/role";
 
-export default function SummarizerPage() {
-    return <SummarizerTool />;
+export default async function SummarizerPage() {
+    const allowed = await checkAccessOrAdmin('tools');
+    if (!allowed) return <ForbiddenPage />;
+
+    return <SummarizerClient />;
 }

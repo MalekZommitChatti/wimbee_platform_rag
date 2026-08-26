@@ -4,6 +4,7 @@ import "./globals.css";
 import { Shell } from "@/components/layout/Shell";
 import { AuthProvider } from "@/components/auth/AuthProvider";
 import { ThemeProvider } from "@/components/theme-provider";
+import { FCMNotificationHandler } from "@/components/notifications/FCMNotificationHandler";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -37,6 +38,7 @@ export default function RootLayout({
             enableSystem
             disableTransitionOnChange
           >
+            <FCMNotificationHandler />
             <Shell>{children}</Shell>
           </ThemeProvider>
         </AuthProvider>

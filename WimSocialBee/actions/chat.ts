@@ -1,140 +1,480 @@
-"use server"
+"use server";
 
 import { supabase } from "@/lib/supabase";
 import { auth } from "@/auth";
-import { revalidatePath } from "next/cache";
 
-export async function getChatSessions() {
-    const session = await auth();
-    if (!session?.user?.email) return [];
+/* ==========================================================================
+   DIRECT 1-TO-1 MESSAGING TYPES & ACTIONS
+   ========================================================================== */
 
-    const { data: user } = await supabase.from('User').select('id').eq('email', session.user.email).single();
-    if (!user) return [];
-
-    const { data: sessions, error } = await supabase
-        .from('chatsession')
-        .select('*')
-        .eq('userid', user.id)
-        .order('createdat', { ascending: false });
-
-    if (error) {
-        console.error("[CHAT_ACTION] Error fetching sessions:", error.message);
-        return [];
-    }
-
-    return (sessions || []).map((s: any) => ({
-        ...s,
-        id: s.sessionid
-    }));
+export interface DirectMessageItem {
+    id: string;
+    conversationId: string;
+    senderId: string;
+    receiverId: string;
+    content: string;
+    read: boolean;
+    createdAt: string;
 }
 
-export async function createChatSession(title: string = "Nouvelle discussion") {
+export interface ConversationItem {
+    id: string;
+    partnerId: string;
+    partnerName: string;
+    partnerAvatar: string;
+    partnerRole?: string;
+    lastMessage: string;
+    lastMessageTime: string;
+    unreadCount: number;
+}
+
+/**
+ * Get or create a 1-to-1 conversation session between the authenticated user and target user
+ */
+export async function getOrCreateConversation(partnerId: string): Promise<string> {
     const session = await auth();
-    if (!session?.user?.email) throw new Error("Not authenticated");
+    if (!session?.user) throw new Error("Not authenticated");
 
-    const { data: user } = await supabase.from('User').select('id').eq('email', session.user.email).single();
-    if (!user) throw new Error("User not found");
+    const currentUserId = (session.user as any).id;
+    if (!currentUserId) throw new Error("Current user ID not found");
+    if (currentUserId === partnerId) throw new Error("Cannot start conversation with yourself");
 
-    const { data, error } = await supabase
+    // Search for existing conversation session in either direction
+    const { data: existing1 } = await supabase
         .from('chatsession')
-        .insert({ userid: user.id, title })
-        .select()
+        .select('sessionid')
+        .eq('userid', currentUserId)
+        .eq('title', `DM:${partnerId}`)
+        .limit(1)
         .single();
 
-    if (error) throw new Error(error.message);
-    return { ...data, id: data.sessionid };
+    if (existing1?.sessionid) {
+        return existing1.sessionid;
+    }
+
+    const { data: existing2 } = await supabase
+        .from('chatsession')
+        .select('sessionid')
+        .eq('userid', partnerId)
+        .eq('title', `DM:${currentUserId}`)
+        .limit(1)
+        .single();
+
+    if (existing2?.sessionid) {
+        return existing2.sessionid;
+    }
+
+    // Create new conversation session
+    const newSessionId = crypto.randomUUID();
+    const { data, error } = await supabase
+        .from('chatsession')
+        .insert({
+            sessionid: newSessionId,
+            userid: currentUserId,
+            title: `DM:${partnerId}`
+        })
+        .select('sessionid')
+        .single();
+
+    if (error) {
+        console.error("[CREATE_CONVERSATION_ERROR]", error);
+        throw new Error(error.message);
+    }
+
+    return data.sessionid;
 }
 
-export async function getChatHistory(sessionid: string, limit = 50) {
+/**
+ * Get all conversations for the authenticated user with unread counts and partner info
+ */
+export async function getConversations(): Promise<ConversationItem[]> {
     const session = await auth();
-    if (!session?.user?.email) return [];
+    if (!session?.user) return [];
+
+    const currentUserId = (session.user as any).id;
+    if (!currentUserId) return [];
+
+    // Find all sessions where current user is user1 or title is DM:currentUserId
+    const { data: sessions1 } = await supabase
+        .from('chatsession')
+        .select('sessionid, userid, title, createdat')
+        .eq('userid', currentUserId)
+        .like('title', 'DM:%');
+
+    const { data: sessions2 } = await supabase
+        .from('chatsession')
+        .select('sessionid, userid, title, createdat')
+        .eq('title', `DM:${currentUserId}`);
+
+    const allSessions = [...(sessions1 || []), ...(sessions2 || [])];
+    if (allSessions.length === 0) return [];
+
+    // Get unique partners
+    const partnerIds = new Set<string>();
+    const sessionMap = new Map<string, { sessionId: string; partnerId: string }>();
+
+    for (const s of allSessions) {
+        let partnerId = "";
+        if (s.userid === currentUserId) {
+            partnerId = s.title.replace("DM:", "");
+        } else {
+            partnerId = s.userid;
+        }
+
+        if (partnerId && partnerId !== currentUserId) {
+            partnerIds.add(partnerId);
+            sessionMap.set(s.sessionid, { sessionId: s.sessionid, partnerId });
+        }
+    }
+
+    if (partnerIds.size === 0) return [];
+
+    // Fetch user details for all partners
+    const { data: users } = await supabase
+        .from('User')
+        .select('id, name, image, role')
+        .in('id', Array.from(partnerIds));
+
+    const userMap = new Map((users || []).map(u => [u.id, u]));
+
+    const conversationList: ConversationItem[] = [];
+
+    // For each session, fetch messages to compute last message and unread count
+    for (const [sessionId, { partnerId }] of sessionMap.entries()) {
+        const partner = userMap.get(partnerId);
+        if (!partner) continue;
+
+        const { data: messages } = await supabase
+            .from('ChatMessage')
+            .select('id, userId, role, content, sources, createdAt')
+            .eq('sessionid', sessionId)
+            .order('createdAt', { ascending: false });
+
+        const msgList = messages || [];
+        const lastMsg = msgList[0];
+
+        // Unread messages sent by partner to current user
+        const unreadCount = msgList.filter(m => {
+            if (m.userId === partnerId) {
+                try {
+                    const parsed = JSON.parse(m.sources || "{}");
+                    return !parsed.read;
+                } catch {
+                    return true;
+                }
+            }
+            return false;
+        }).length;
+
+        conversationList.push({
+            id: sessionId,
+            partnerId: partner.id,
+            partnerName: partner.name || "User",
+            partnerAvatar: partner.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${partner.id}`,
+            partnerRole: partner.role || "Colleague",
+            lastMessage: lastMsg?.content || "No messages yet",
+            lastMessageTime: lastMsg?.createdAt || new Date().toISOString(),
+            unreadCount
+        });
+    }
+
+    // Sort by latest message time descending
+    return conversationList.sort((a, b) => new Date(b.lastMessageTime).getTime() - new Date(a.lastMessageTime).getTime());
+}
+
+/**
+ * Get all messages for a conversation session
+ */
+export async function getMessages(sessionId: string): Promise<DirectMessageItem[]> {
+    const session = await auth();
+    if (!session?.user) throw new Error("Not authenticated");
+
+    const currentUserId = (session.user as any).id;
+    if (!currentUserId) throw new Error("User ID not found");
+
+    // Security check: verify session participant
+    const { data: chatSession } = await supabase
+        .from('chatsession')
+        .select('sessionid, userid, title')
+        .eq('sessionid', sessionId)
+        .single();
+
+    if (!chatSession) throw new Error("Conversation not found");
+
+    const isParticipant = chatSession.userid === currentUserId || chatSession.title === `DM:${currentUserId}`;
+    if (!isParticipant) {
+        throw new Error("Unauthorized");
+    }
 
     const { data: messages, error } = await supabase
         .from('ChatMessage')
-        .select('*')
-        .eq('sessionid', sessionid)
-        .order('createdAt', { ascending: true })
-        .limit(limit);
+        .select('id, sessionid, userId, role, content, sources, createdAt')
+        .eq('sessionid', sessionId)
+        .order('createdAt', { ascending: true });
 
     if (error) {
-        console.error("[CHAT_ACTION] Error fetching messages:", error.message);
-        return [];
+        console.error("[GET_MESSAGES_ERROR]", error);
+        throw new Error(error.message);
     }
 
-    return (messages || []).map(msg => ({
-        id: msg.id,
-        role: msg.role as "user" | "model" | "assistant",
-        content: msg.content,
-        createdAt: msg.createdAt,
-        sources: msg.sources || []
-    }));
+    return (messages || []).map(m => {
+        let isRead = false;
+        try {
+            const parsed = JSON.parse(m.sources || "{}");
+            isRead = !!parsed.read;
+        } catch {
+            isRead = false;
+        }
+
+        return {
+            id: m.id,
+            conversationId: m.sessionid,
+            senderId: m.userId,
+            receiverId: m.role,
+            content: m.content,
+            read: isRead,
+            createdAt: m.createdAt
+        };
+    });
 }
 
-export async function saveChatMessage(
-    role: "user" | "model" | "assistant",
-    content: string,
-    sessionid: string,
-    sources: any[] = []
-) {
+/**
+ * Send a direct message
+ */
+export async function sendDirectMessage(sessionId: string, receiverId: string, content: string): Promise<DirectMessageItem> {
     const session = await auth();
-    if (!session?.user?.email) throw new Error("Not authenticated");
+    if (!session?.user) throw new Error("Not authenticated");
 
-    const { data: user } = await supabase.from('User').select('id').eq('email', session.user.email).single();
-    if (!user) throw new Error("User not found");
+    const currentUserId = (session.user as any).id;
+    const senderName = session.user.name || "Colleague";
+    const senderAvatar = (session.user as any)?.image || (session.user as any)?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${currentUserId}`;
+    if (!currentUserId) throw new Error("User ID not found");
 
-    const { data, error } = await supabase
+    const messageId = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+
+    const { error } = await supabase
         .from('ChatMessage')
         .insert({
-            userId: user.id,
-            sessionid: sessionid,
-            role,
+            id: messageId,
+            sessionid: sessionId,
+            userId: currentUserId,
+            role: receiverId,
             content,
-            sources: sources.length > 0 ? sources : null,
-            createdAt: new Date().toISOString()
+            sources: JSON.stringify({ read: false, senderName }),
+            createdAt
+        });
+
+    if (error) {
+        console.error("[SEND_MESSAGE_ERROR]", error);
+        throw new Error(error.message);
+    }
+
+    const messageItem: DirectMessageItem = {
+        id: messageId,
+        conversationId: sessionId,
+        senderId: currentUserId,
+        receiverId,
+        content,
+        read: false,
+        createdAt
+    };
+
+    // 1. Broadcast to the conversation channel in realtime
+    try {
+        const convChannel = supabase.channel(`chat-conversation-${sessionId}`);
+        await convChannel.send({
+            type: 'broadcast',
+            event: 'new-message',
+            payload: messageItem
+        });
+        await supabase.removeChannel(convChannel);
+    } catch (e) {
+        console.error("[REALTIME_CONV_BROADCAST_ERROR]", e);
+    }
+
+    // 2. Broadcast to receiver's user channel (for notification & unread count)
+    try {
+        const userChannel = supabase.channel(`user-chat-${receiverId}`);
+        await userChannel.send({
+            type: 'broadcast',
+            event: 'incoming-direct-message',
+            payload: {
+                ...messageItem,
+                senderName,
+                senderAvatar
+            }
+        });
+        await supabase.removeChannel(userChannel);
+    } catch (e) {
+        console.error("[REALTIME_USER_BROADCAST_ERROR]", e);
+    }
+
+    return messageItem;
+}
+
+/**
+ * Mark messages in a conversation as read
+ */
+export async function markConversationAsRead(sessionId: string, partnerId: string): Promise<void> {
+    const session = await auth();
+    if (!session?.user) return;
+
+    const currentUserId = (session.user as any).id;
+    if (!currentUserId) return;
+
+    // Find all unread messages where sender is partnerId
+    const { data: messages } = await supabase
+        .from('ChatMessage')
+        .select('id, sources')
+        .eq('sessionid', sessionId)
+        .eq('userId', partnerId);
+
+    if (!messages || messages.length === 0) return;
+
+    const unreadIds = messages.filter(m => {
+        try {
+            return !JSON.parse(m.sources || "{}").read;
+        } catch {
+            return true;
+        }
+    }).map(m => m.id);
+
+    if (unreadIds.length === 0) return;
+
+    // Update messages to read = true
+    const { error } = await supabase
+        .from('ChatMessage')
+        .update({
+            sources: JSON.stringify({ read: true, readAt: new Date().toISOString() })
+        })
+        .in('id', unreadIds);
+
+    if (!error) {
+        // Broadcast read receipt to sender
+        try {
+            const convChannel = supabase.channel(`chat-conversation-${sessionId}`);
+            await convChannel.send({
+                type: 'broadcast',
+                event: 'messages-read',
+                payload: {
+                    sessionId,
+                    readBy: currentUserId,
+                    messageIds: unreadIds
+                }
+            });
+            await supabase.removeChannel(convChannel);
+        } catch (e) {
+            console.error("[REALTIME_READ_RECEIPT_ERROR]", e);
+        }
+    }
+}
+
+/* ==========================================================================
+   AI ASSISTANT / CHATBOT SESSIONS & HISTORY ACTIONS
+   ========================================================================== */
+
+export async function createChatSession(title: string = "Nouvelle discussion") {
+    const session = await auth();
+    if (!session?.user?.id) throw new Error("Not authenticated");
+
+    const sessionId = crypto.randomUUID();
+    const { data, error } = await supabase
+        .from('chatsession')
+        .insert({
+            sessionid: sessionId,
+            userid: session.user.id,
+            title
         })
         .select()
         .single();
 
-    if (error) throw new Error(error.message);
+    if (error) {
+        console.error("[CREATE_AI_SESSION_ERROR]", error);
+        throw new Error(error.message);
+    }
     return data;
 }
 
-export async function deleteChatSession(sessionid: string) {
+export async function getChatSessions() {
     const session = await auth();
-    if (!session?.user?.email) throw new Error("Not authenticated");
+    if (!session?.user?.id) return [];
 
-    // 1. Delete all messages associated with this session first to satisfy foreign key constraints
-    const { error: msgError } = await supabase
+    const { data, error } = await supabase
+        .from('chatsession')
+        .select('*')
+        .eq('userid', session.user.id)
+        .not('title', 'like', 'DM:%')
+        .order('createdat', { ascending: false });
+
+    if (error) {
+        console.error("[GET_AI_SESSIONS_ERROR]", error);
+        return [];
+    }
+    return data || [];
+}
+
+export async function deleteChatSession(sessionId: string) {
+    const session = await auth();
+    if (!session?.user?.id) throw new Error("Not authenticated");
+
+    await supabase
         .from('ChatMessage')
         .delete()
-        .eq('sessionid', sessionid);
+        .eq('sessionid', sessionId);
 
-    if (msgError) {
-        console.error("[CHAT_ACTION] Error deleting messages:", msgError.message);
-        throw new Error(msgError.message);
-    }
-
-    // 2. Then delete the session
     const { error } = await supabase
         .from('chatsession')
         .delete()
-        .eq('sessionid', sessionid);
+        .eq('sessionid', sessionId)
+        .eq('userid', session.user.id);
 
-    if (error) throw new Error(error.message);
-
-    // Clear Redis memory in Python RAG Backend
-    try {
-        await fetch("http://localhost:5001/api/clear_memory", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ 
-                user_id: session.user.email,
-                session_id: sessionid
-            })
-        });
-    } catch (e) {
-        console.error("[CHAT_ACTION] Failed to clear Redis memory:", e);
+    if (error) {
+        console.error("[DELETE_AI_SESSION_ERROR]", error);
+        throw new Error(error.message);
     }
+    return { success: true };
+}
 
-    revalidatePath("/ai-tools/assistant");
+export async function getChatHistory(sessionId: string, limit: number = 50) {
+    const session = await auth();
+    if (!session?.user?.id) return [];
+
+    const { data, error } = await supabase
+        .from('ChatMessage')
+        .select('*')
+        .eq('sessionid', sessionId)
+        .order('createdAt', { ascending: true })
+        .limit(limit);
+
+    if (error) {
+        console.error("[GET_AI_HISTORY_ERROR]", error);
+        return [];
+    }
+    return data || [];
+}
+
+export async function saveChatMessage(sessionId: string, role: string, content: string, sources: any = null) {
+    const session = await auth();
+    if (!session?.user?.id) throw new Error("Not authenticated");
+
+    const messageId = crypto.randomUUID();
+    const { data, error } = await supabase
+        .from('ChatMessage')
+        .insert({
+            id: messageId,
+            sessionid: sessionId,
+            userId: session.user.id,
+            role,
+            content,
+            sources: typeof sources === 'string' ? sources : JSON.stringify(sources)
+        })
+        .select()
+        .single();
+
+    if (error) {
+        console.error("[SAVE_AI_MESSAGE_ERROR]", error);
+        throw new Error(error.message);
+    }
+    return data;
 }

@@ -26,7 +26,7 @@ class SearchService {
                 title: user.name,
                 subtitle: user.jobTitle,
                 image: user.avatar,
-                href: `/profile`, // Redirect to main profile for now
+                href: `/profile/${user.id}`,
             });
         });
 

@@ -27,8 +27,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 mobileMenuOpen={mobileMenuOpen}
                 setMobileMenuOpen={setMobileMenuOpen}
             />
-            <main className={`lg:ml-64 ${isAssistantPage ? "" : "xl:mr-80"} h-screen pt-16 transition-all duration-300 overflow-hidden`}>
-                <div className="w-full h-full">
+            <main className={`lg:ml-64 ${isAssistantPage ? "" : "xl:mr-80"} h-screen pt-16 transition-all duration-300 overflow-y-auto`}>
+                <div className="w-full min-h-full">
                     {children}
                 </div>
             </main>

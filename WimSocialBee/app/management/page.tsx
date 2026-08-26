@@ -1,4 +1,10 @@
-export default function ManagementPage() {
+import ForbiddenPage from "@/app/forbidden/page";
+import { checkAccessOrAdmin } from "@/actions/role";
+
+export default async function ManagementPage() {
+    const allowed = await checkAccessOrAdmin('management');
+    if (!allowed) return <ForbiddenPage />;
+
     return (
         <div className="space-y-6">
             <div className="flex items-center justify-between">

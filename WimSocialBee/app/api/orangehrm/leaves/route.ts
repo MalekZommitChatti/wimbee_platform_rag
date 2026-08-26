@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { getEmployeeLeaves } from "@/lib/orangehrm";
 
-export async function GET() {
+export async function GET(req: Request) {
     try {
-        const data = await getEmployeeLeaves();
+        const url = new URL(req.url);
+            // Return full leaves list (no server-side pagination)
+                const data = await getEmployeeLeaves();
         return NextResponse.json(data);
     } catch (error) {
         const message =

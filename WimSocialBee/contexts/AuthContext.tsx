@@ -9,6 +9,7 @@ interface User {
     email: string;
     name: string;
     role: "admin" | "user";
+    category?: string;
     jobTitle: string;
     avatar: string;
 }
@@ -52,6 +53,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     email: sessionUser.email || "",
                     name: sessionUser.name || "",
                     role: sessionUser.role === "admin" ? "admin" : "user",
+                    category: sessionUser.category || "Public",
                     jobTitle: sessionUser.jobTitle || "Team Member",
                     avatar: sessionUser.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${sessionUser.email}`,
                 });

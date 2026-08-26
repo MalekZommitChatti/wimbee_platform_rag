@@ -124,6 +124,8 @@ export async function createUser(userData: {
 
 export async function updateUser(id: string, updates: {
     name?: string;
+    email?: string;
+    role?: "admin" | "user" | string;
     category?: string;
     jobTitle?: string;
     image?: string;
@@ -140,25 +142,34 @@ export async function updateUser(id: string, updates: {
 
     if (cuError || !currentUser) throw new Error("User not found");
 
-    if (currentUser.id !== id && currentUser.role !== "admin") {
-        console.error(`[UPDATE_USER] Unauthorized: Current ID ${currentUser.id} does not match target ID ${id}`);
+    const isAdmin = (currentUser.role || "").toLowerCase() === "admin";
+    if (currentUser.id !== id && !isAdmin) {
+        console.error(`[UPDATE_USER] Unauthorized: Current ID ${currentUser.id} is not admin and does not match target ID ${id}`);
         throw new Error("Unauthorized");
     }
 
+    const updatePayload: Record<string, any> = {
+        updatedAt: new Date().toISOString()
+    };
+
+    if (updates.name !== undefined) updatePayload.name = updates.name;
+    if (updates.email !== undefined) updatePayload.email = updates.email;
+    if (updates.jobTitle !== undefined) updatePayload.jobTitle = updates.jobTitle;
+    if (updates.image !== undefined) updatePayload.image = updates.image;
+    if (updates.category !== undefined) updatePayload.category = updates.category;
+    if (updates.role !== undefined && isAdmin) updatePayload.role = updates.role;
+
     const { data: user, error } = await supabase
         .from('User')
-        .update({
-            ...(updates.name && { name: updates.name }),
-            ...(updates.jobTitle && { jobTitle: updates.jobTitle }),
-            ...(updates.image && { image: updates.image }),
-            ...(updates.category && { category: updates.category }),
-            updatedAt: new Date().toISOString()
-        })
+        .update(updatePayload)
         .eq('id', id)
         .select()
         .single();
 
-    if (error) throw new Error(error.message);
+    if (error) {
+        console.error("[UPDATE_USER_ERROR]", error);
+        throw new Error(error.message);
+    }
 
     revalidatePath("/profile");
     revalidatePath("/admin/users");
@@ -170,7 +181,7 @@ export async function updateUser(id: string, updates: {
         role: user.role as "admin" | "user",
         category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
-        avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
+        avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email || user.id}`,
         createdAt: new Date(user.createdAt).toISOString()
     };
 }
@@ -224,40 +235,192 @@ export async function getCurrentUser() {
         category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
         avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
+        emailNotifications: typeof user.emailNotifications === 'boolean' ? user.emailNotifications : null,
         createdAt: new Date(user.createdAt).toISOString()
     };
 }
-export async function updateCurrentUserProfile(updates: {
-    name?: string;
-    jobTitle?: string;
-    image?: string;
-}) {
+
+export async function getEmailNotificationPreference() {
     const session = await auth();
-    if (!session?.user?.email) throw new Error("Not authenticated");
+    if (!session?.user?.email) return null;
 
     const { data: user, error } = await supabase
         .from('User')
-        .update({
-            ...(updates.name && { name: updates.name }),
-            ...(updates.jobTitle && { jobTitle: updates.jobTitle }),
-            ...(updates.image && { image: updates.image }),
-            updatedAt: new Date().toISOString()
-        })
+        .select('emailNotifications')
+        .eq('email', session.user.email)
+        .single();
+
+    if (error || !user) return null; // If column doesn't exist, supabase returns error
+
+    return typeof (user as any).emailNotifications === 'boolean' ? (user as any).emailNotifications : null;
+}
+
+export async function updateEmailNotificationPreference(enabled: boolean) {
+    const session = await auth();
+    if (!session?.user?.email) throw new Error('Not authenticated');
+
+    // Attempt to update the column on the User table. If the column does not exist, this will surface an error.
+    const { data, error } = await supabase
+        .from('User')
+        .update({ emailNotifications: enabled, updatedAt: new Date().toISOString() })
         .eq('email', session.user.email)
         .select()
         .single();
 
-    if (error) throw new Error(error.message);
+    if (error) {
+        console.error('[UPDATE_EMAIL_PREF_ERROR]', error);
+        // Rethrow with a helpful message for the caller to detect missing schema
+        throw new Error(error.message || 'Failed to update email notification preference');
+    }
 
-    revalidatePath("/profile");
-    return {
-        id: user.id,
-        email: user.email || "",
-        name: user.name || "",
-        role: user.role as "admin" | "user",
-        category: (user.category as string) || "Public",
-        jobTitle: user.jobTitle || "",
-        avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
-        createdAt: new Date(user.createdAt).toISOString()
-    };
+    // Revalidate profile and settings paths so UI updates
+    revalidatePath('/settings');
+    revalidatePath('/profile');
+
+    return typeof (data as any).emailNotifications === 'boolean' ? (data as any).emailNotifications : null;
 }
+
+export async function getPushNotificationPreference() {
+    const session = await auth();
+    if (!session?.user?.email) return null;
+
+    const { data: user, error } = await supabase
+        .from('User')
+        .select('pushNotifications')
+        .eq('email', session.user.email)
+        .single();
+
+    if (error || !user) return null;
+    return typeof (user as any).pushNotifications === 'boolean' ? (user as any).pushNotifications : null;
+}
+
+export async function updatePushNotificationPreference(enabled: boolean) {
+    const session = await auth();
+    if (!session?.user?.email) throw new Error('Not authenticated');
+
+    const { data, error } = await supabase
+        .from('User')
+        .update({ pushNotifications: enabled, updatedAt: new Date().toISOString() })
+        .eq('email', session.user.email)
+        .select()
+        .single();
+
+    if (error) {
+        if (error.code === '42P01' || error.message?.includes('pushNotifications')) {
+            revalidatePath('/settings');
+            revalidatePath('/profile');
+            return null;
+        }
+        console.error('[UPDATE_PUSH_PREF_ERROR]', error);
+        throw new Error(error.message || 'Failed to update push notification preference');
+    }
+
+    revalidatePath('/settings');
+    revalidatePath('/profile');
+
+    return typeof (data as any).pushNotifications === 'boolean' ? (data as any).pushNotifications : null;
+}
+
+export async function updateCurrentUserProfile(updates: {
+  name?: string;
+  jobTitle?: string;
+  image?: string;
+}) {
+  const session = await auth();
+
+  if (!session?.user?.email) {
+    throw new Error("Not authenticated");
+  }
+
+  const updatePayload: Record<string, string> = {
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (updates.name !== undefined) {
+    updatePayload.name = updates.name;
+  }
+
+  if (updates.jobTitle !== undefined) {
+    updatePayload.jobTitle = updates.jobTitle;
+  }
+
+  if (updates.image !== undefined) {
+    updatePayload.image = updates.image;
+  }
+
+  const { data: user, error } = await supabase
+    .from("User")
+    .update(updatePayload)
+    .eq("email", session.user.email)
+    .select()
+    .single();
+
+  if (error) {
+    console.error("[UPDATE_CURRENT_USER_PROFILE_ERROR]", error);
+    throw new Error(error.message);
+  }
+
+  if (!user) {
+    throw new Error("User was not found after update");
+  }
+
+  revalidatePath("/profile");
+  revalidatePath("/settings");
+
+  return {
+    success: true,
+    user: {
+      id: user.id,
+      email: user.email || "",
+      name: user.name || "",
+      role: user.role as "admin" | "user",
+      category: (user.category as string) || "Public",
+      jobTitle: user.jobTitle || "",
+      avatar:
+        user.image ||
+        `https://api.dicebear.com/8.x/avataaars/svg?seed=${user.email}`,
+      createdAt: new Date(user.createdAt).toISOString(),
+    },
+  };
+}
+
+/**
+ * Search users for @mention autocomplete.
+ * Efficient query limited to top matches, filtering by name or email.
+ */
+export async function searchUsersForMention(query: string, limit = 8) {
+    try {
+        let q = supabase
+            .from('User')
+            .select('id, name, email, image, role, category, jobTitle');
+
+        const trimmed = (query || "").trim();
+        if (trimmed) {
+            // Case-insensitive search on name or email
+            q = q.or(`name.ilike.%${trimmed}%,email.ilike.%${trimmed}%`);
+        }
+
+        const { data: users, error } = await q
+            .order('name', { ascending: true })
+            .limit(limit);
+
+        if (error) {
+            console.error('[SEARCH_USERS_FOR_MENTION_ERROR]', error);
+            return [];
+        }
+
+        return (users || []).map(u => ({
+            id: u.id,
+            name: u.name || "",
+            email: u.email || "",
+            avatar: u.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.email || u.id}`,
+            jobTitle: u.jobTitle || "",
+            role: u.role || "user",
+            category: (u.category as string) || "Public"
+        }));
+    } catch (err) {
+        console.error('[SEARCH_USERS_FOR_MENTION_CATCH]', err);
+        return [];
+    }
+}
+

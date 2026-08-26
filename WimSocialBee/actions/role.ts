@@ -4,7 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 
-export type CategoryFeatureKeys = 'allowed_tools' | 'allowed_prompts' | 'allowed_subcategories' | 'allowed_ask_wimbee';
+export type CategoryFeatureKeys = 'allowed_tools' | 'allowed_prompts' | 'allowed_subcategories' | 'allowed_ask_wimbee' | 'allowed_admin_pages';
 
 export async function getCategoryAccesses() {
     const { data: categories, error } = await supabase
@@ -42,19 +42,27 @@ export async function updateCategoryAccess(
         throw new Error("Unauthorized - Admin only");
     }
 
+    // Ensure items is an array (defensive) and write explicitly to jsonb columns
+    const payload: any = {
+        updated_at: new Date().toISOString()
+    };
+    payload[feature] = items || [];
+
     const { data, error } = await supabase
         .from('CategoryAccess')
-        .update({
-            [feature]: items,
-            updated_at: new Date().toISOString()
-        })
+        .update(payload)
         .eq('category', category)
         .select()
         .single();
 
-    if (error) throw new Error(error.message);
+    if (error) {
+        // Surface DB errors clearly for caller
+        console.error("[updateCategoryAccess] Supabase update error:", error.message);
+        throw new Error(error.message || 'Failed to update category access');
+    }
 
-    revalidatePath("/admin/roles");
+    // Revalidate admin roles page so server-rendered copies are refreshed
+    try { revalidatePath("/admin/roles"); } catch (e) { /* non-fatal */ }
     return data;
 }
 
@@ -83,4 +91,44 @@ export async function getAccessForCurrentUser() {
 
     const category = (session.user as any).category || "Public";
     return await getFeaturesForCategory(category);
+}
+
+/**
+ * Check access for a given permission key. Keys follow two patterns:
+ *  - Normal sidebar sections: e.g. 'tools', 'management'
+ *  - Admin page keys: prefixed with 'admin.', e.g. 'admin.users', 'admin.roles'
+ *
+ * Returns true if the current user is allowed for that key.
+ */
+export async function hasAccessForKey(key: string) {
+    const session = await auth();
+    if (!session?.user) return false;
+
+    const role = (session.user as any).role as string;
+    // Admin bypass: full access
+    if (role === "admin") return true;
+
+    const category = (session.user as any).category || "Public";
+    const features = await getFeaturesForCategory(category);
+    if (!features) return false;
+
+    // Admin pages: check allowed_admin_pages
+    if (key.startsWith('admin.')) {
+        const allowedAdmin: string[] = features.allowed_admin_pages || [];
+        if (!Array.isArray(allowedAdmin) || allowedAdmin.length === 0) return false; // default: admin pages not visible unless explicitly granted
+        return allowedAdmin.includes(key);
+    }
+
+    // Normal sections: allowed_subcategories semantics (empty => visible)
+    const allowedSubs: string[] = features.allowed_subcategories || [];
+    if (!Array.isArray(allowedSubs) || allowedSubs.length === 0) return true;
+    return allowedSubs.includes(key);
+}
+
+/**
+ * Server-side guard used by server components/pages. Return true when allowed.
+ */
+export async function checkAccessOrAdmin(key: string) {
+    const ok = await hasAccessForKey(key);
+    return ok;
 }

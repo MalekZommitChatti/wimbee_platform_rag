@@ -1,14 +1,24 @@
-"use client";
-
-import { useState, useRef } from "react";
-import { Image as ImageIcon, Link as LinkIcon, Smile, Send, Sparkles, X, Loader2 } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { Image as ImageIcon, Link as LinkIcon, Smile, Send, Sparkles, X, Loader2, Users, Globe, Check } from "lucide-react";
 import { aiService } from "@/services/AIService";
 import { useAuth } from "@/contexts/AuthContext";
 import { uploadPostImage } from "@/actions/upload";
+import { getUserGroups } from "@/actions/group";
 
-const EMOJIS = ["😀", "😂", "😍", "🔥", "🚀", "👍", "🎉", "❤️", "🤔", "👀"];
+import {
+    MentionInput,
+    serializeMentions,
+    type Mention,
+} from "@/components/mentions/MentionInput";
 
-export function CreatePost({ onPostCreated }: { onPostCreated: (content: string, image?: string) => void }) {
+import { GifPicker } from "@/components/ui/GifPicker";
+import { EmojiPicker } from "@/components/ui/EmojiPicker";
+
+export function CreatePost({ 
+    onPostCreated 
+}: { 
+    onPostCreated: (content: string, image?: string, gifUrl?: string, audience?: "public" | "groups", groupIds?: string[]) => Promise<void> | void 
+}) {
     const { currentUser } = useAuth();
     const [content, setContent] = useState("");
     const [showLinkInput, setShowLinkInput] = useState(false);
@@ -16,14 +26,48 @@ export function CreatePost({ onPostCreated }: { onPostCreated: (content: string,
     const [linkUrl, setLinkUrl] = useState("");
     const [isGenerating, setIsGenerating] = useState(false);
     const [isPosting, setIsPosting] = useState(false);
-    
+
+    // Group Audience States
+    const [audience, setAudience] = useState<"public" | "groups">("public");
+    const [availableGroups, setAvailableGroups] = useState<{ id: string; name: string; color: string }[]>([]);
+    const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
+    const [showGroupSelector, setShowGroupSelector] = useState(false);
+
     // Image Upload States
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [imagePreview, setImagePreview] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
+    // GIF States
+    const [gifUrl, setGifUrl] = useState<string | null>(null);
+    const [gifPreview, setGifPreview] = useState<string | null>(null);
+    const [showGifPicker, setShowGifPicker] = useState(false);
+
+    // Track detected mentions
+    const [mentions, setMentions] = useState<Mention[]>([]);
+
+    useEffect(() => {
+        const fetchGroups = async () => {
+            try {
+                const groups = await getUserGroups();
+                setAvailableGroups(groups);
+            } catch (e) {
+                console.error("Failed to load user groups:", e);
+            }
+        };
+        fetchGroups();
+    }, []);
+
+    const toggleGroupSelection = (groupId: string) => {
+        setSelectedGroupIds(prev => 
+            prev.includes(groupId) 
+                ? prev.filter(id => id !== groupId) 
+                : [...prev, groupId]
+        );
+    };
+
     const handlePost = async () => {
-        if (!content.trim() && !selectedFile) return;
+        if (!content.trim() && !selectedFile && !gifUrl) return;
 
         setIsPosting(true);
         let imageUrl = undefined;
@@ -38,20 +82,37 @@ export function CreatePost({ onPostCreated }: { onPostCreated: (content: string,
                     imageUrl = uploadResult.url;
                 } else {
                     console.error("Image upload failed:", uploadResult.error);
-                    // Optionally notify the user, but we'll proceed if there's content
                 }
             }
 
             // 2. Create the post
-            onPostCreated(content, imageUrl);
-            
+            const contentToSave = serializeMentions(
+                content,
+                mentions
+            );
+
+            await onPostCreated(
+                contentToSave, 
+                imageUrl, 
+                gifUrl || undefined,
+                audience,
+                audience === "groups" ? selectedGroupIds : []
+            );
+
             // 3. Reset states
             setContent("");
+            setMentions([]);
             setLinkUrl("");
             setSelectedFile(null);
             setImagePreview(null);
             setShowLinkInput(false);
             setShowEmojiPicker(false);
+            setGifUrl(null);
+            setGifPreview(null);
+            setShowGifPicker(false);
+            setAudience("public");
+            setSelectedGroupIds([]);
+            setShowGroupSelector(false);
         } catch (error) {
             console.error("Failed to create post:", error);
         } finally {
@@ -90,6 +151,12 @@ export function CreatePost({ onPostCreated }: { onPostCreated: (content: string,
         }
     };
 
+    const removeGif = () => {
+        setGifUrl(null);
+        setGifPreview(null);
+        setShowGifPicker(false);
+    };
+
     const removeImage = () => {
         setSelectedFile(null);
         setImagePreview(null);
@@ -112,25 +179,133 @@ export function CreatePost({ onPostCreated }: { onPostCreated: (content: string,
                     />
                 </div>
                 <div className="flex-1">
-                    <textarea
-                        value={content}
-                        onChange={(e) => setContent(e.target.value)}
-                        className="w-full resize-none rounded-xl bg-secondary/30 p-3 text-foreground placeholder-muted-foreground outline-none transition-all focus:bg-secondary/50 focus:ring-2 focus:ring-primary/20"
-                        placeholder={`What's on your mind, ${currentUser?.name?.split(' ')[0] || 'User'}?`}
+                    {/* Audience Selector */}
+                    <div className="relative mb-2 inline-block">
+                        <button
+                            type="button"
+                            onClick={() => setShowGroupSelector(!showGroupSelector)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary/80 hover:bg-secondary text-xs font-semibold text-foreground border border-border transition-colors"
+                        >
+                            {audience === "public" ? (
+                                <>
+                                    <Globe className="h-3 w-3 text-muted-foreground" />
+                                    <span>Public</span>
+                                </>
+                            ) : (
+                                <>
+                                    <Users className="h-3 w-3 text-primary" />
+                                    <span>
+                                        {selectedGroupIds.length > 0
+                                            ? `${selectedGroupIds.length} ${selectedGroupIds.length === 1 ? 'Group' : 'Groups'}`
+                                            : "Select Groups"}
+                                    </span>
+                                </>
+                            )}
+                        </button>
+
+                        {/* Audience Dropdown Modal / Popover */}
+                        {showGroupSelector && (
+                            <div className="absolute left-0 top-full mt-1 z-30 w-64 p-3 rounded-2xl bg-card border border-border shadow-xl animate-in fade-in zoom-in-95 space-y-2.5">
+                                <p className="text-xs font-bold text-foreground">Who can see this post?</p>
+                                
+                                <button
+                                    type="button"
+                                    onClick={() => { setAudience("public"); setSelectedGroupIds([]); setShowGroupSelector(false); }}
+                                    className={`w-full flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors ${
+                                        audience === "public" ? "bg-primary/10 text-primary font-semibold" : "hover:bg-secondary text-foreground"
+                                    }`}
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <Globe className="h-3.5 w-3.5" />
+                                        <span>Public (All colleagues)</span>
+                                    </div>
+                                    {audience === "public" && <Check className="h-3.5 w-3.5" />}
+                                </button>
+
+                                <div className="border-t border-border pt-2 space-y-1.5">
+                                    <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                                        Target Specific Groups
+                                    </p>
+                                    {availableGroups.length === 0 ? (
+                                        <p className="text-xs text-muted-foreground py-1">
+                                            You are not a member of any groups yet.
+                                        </p>
+                                    ) : (
+                                        availableGroups.map((g) => {
+                                            const isSelected = selectedGroupIds.includes(g.id);
+                                            return (
+                                                <button
+                                                    key={g.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setAudience("groups");
+                                                        toggleGroupSelection(g.id);
+                                                    }}
+                                                    className={`w-full flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors ${
+                                                        isSelected && audience === "groups" ? "bg-primary/10 text-primary font-semibold" : "hover:bg-secondary text-foreground"
+                                                    }`}
+                                                >
+                                                    <div className="flex items-center gap-2 truncate">
+                                                        <span
+                                                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                                                            style={{ backgroundColor: g.color || '#3b82f6' }}
+                                                        />
+                                                        <span className="truncate">{g.name}</span>
+                                                    </div>
+                                                    {isSelected && audience === "groups" && <Check className="h-3.5 w-3.5 shrink-0" />}
+                                                </button>
+                                            );
+                                        })
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    <MentionInput
+                        multiline
                         rows={3}
+                        value={content}
+                        onChange={setContent}
+                        onMentionsChange={setMentions}
+                        placeholder={`What's on your mind, ${currentUser?.name?.split(" ")[0] || "User"}? (type @ to mention)`}
+                        className="w-full resize-none rounded-xl bg-secondary/30 p-3 text-foreground placeholder-muted-foreground outline-none transition-all focus:bg-secondary/50 focus:ring-2 focus:ring-primary/20"
                     />
 
-                    {imagePreview && (
+                    {(imagePreview || gifPreview) && (
                         <div className="relative mt-3 group">
-                            <div className="aspect-video w-full overflow-hidden rounded-xl border border-border">
-                                <img src={imagePreview} alt="Preview" className="h-full w-full object-cover" />
+                            {imagePreview && (
+                                <div className="aspect-video w-full overflow-hidden rounded-xl border border-border">
+                                    <img src={imagePreview} alt="Preview" className="h-full w-full object-cover" />
+                                </div>
+                            )}
+
+                            {gifPreview && (
+                                <div className={`mt-3 ${imagePreview ? "" : ""}`}>
+                                    <div className="aspect-video w-full overflow-hidden rounded-xl border border-border">
+                                        <img src={gifPreview} alt="GIF Preview" className="h-full w-full object-cover" />
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="absolute right-2 top-2 flex gap-2">
+                                {imagePreview && (
+                                    <button
+                                        onClick={removeImage}
+                                        className="rounded-full bg-black/50 p-1.5 text-white backdrop-blur-sm transition-all hover:bg-black/70"
+                                    >
+                                        <X className="h-4 w-4" />
+                                    </button>
+                                )}
+                                {gifPreview && (
+                                    <button
+                                        onClick={removeGif}
+                                        className="rounded-full bg-black/50 p-1.5 text-white backdrop-blur-sm transition-all hover:bg-black/70"
+                                    >
+                                        <X className="h-4 w-4" />
+                                    </button>
+                                )}
                             </div>
-                            <button
-                                onClick={removeImage}
-                                className="absolute right-2 top-2 rounded-full bg-black/50 p-1.5 text-white backdrop-blur-sm transition-all hover:bg-black/70"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
                         </div>
                     )}
 
@@ -158,25 +333,29 @@ export function CreatePost({ onPostCreated }: { onPostCreated: (content: string,
                         </div>
                     )}
 
+                    {showGifPicker && (
+                                            <div className="mt-3 animate-in fade-in slide-in-from-top-2">
+                                                <GifPicker
+                                                    onSelect={(url) => {
+                                                        setGifUrl(url);
+                                                        setGifPreview(url);
+                                                        setShowGifPicker(false);
+                                                    }}
+                                                    onClose={() => setShowGifPicker(false)}
+                                                />
+                                            </div>
+                                        )}
+
                     {showEmojiPicker && (
-                        <div className="mt-2 flex flex-wrap gap-2 rounded-xl border border-border bg-secondary/20 p-2 animate-in fade-in zoom-in-95">
-                            {EMOJIS.map(emoji => (
-                                <button
-                                    key={emoji}
-                                    onClick={() => addEmoji(emoji)}
-                                    className="rounded-lg p-2 text-xl hover:bg-secondary transition-colors"
-                                >
-                                    {emoji}
-                                </button>
-                            ))}
-                            <button
-                                onClick={() => setShowEmojiPicker(false)}
-                                className="ml-auto rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
-                    )}
+                                            <div className="mt-2 animate-in fade-in zoom-in-95">
+                                                <EmojiPicker
+                                                    onSelect={(emoji) => {
+                                                        addEmoji(emoji);
+                                                    }}
+                                                    onClose={() => setShowEmojiPicker(false)}
+                                                />
+                                            </div>
+                                        )}
 
                     <div className="mt-3 flex items-center justify-between">
                         <div className="flex gap-2">
@@ -202,6 +381,13 @@ export function CreatePost({ onPostCreated }: { onPostCreated: (content: string,
                                 <span className="hidden sm:inline">Link</span>
                             </button>
                             <button
+                                                            onClick={() => setShowGifPicker(!showGifPicker)}
+                                                            className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${showGifPicker ? "bg-secondary text-primary" : "text-muted-foreground hover:bg-secondary hover:text-primary"}`}
+                            >
+                                <Sparkles className="h-4 w-4" />
+                                <span className="hidden sm:inline">GIF</span>
+                            </button>
+                            <button
                                 onClick={() => setShowEmojiPicker(!showEmojiPicker)}
                                 className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${showEmojiPicker ? "bg-secondary text-primary" : "text-muted-foreground hover:bg-secondary hover:text-primary"}`}
                             >
@@ -215,8 +401,35 @@ export function CreatePost({ onPostCreated }: { onPostCreated: (content: string,
                                     onClick={async () => {
                                         setIsGenerating(true);
                                         try {
-                                            const optimized = await aiService.optimizePost(content);
-                                            setContent(optimized);
+                                            let protectedContent = content;
+
+                                            const mentionPlaceholders = mentions.map((mention, index) => {
+                                                const placeholder = `__MENTION_${index}__`;
+
+                                                protectedContent = protectedContent.replace(
+                                                    `@${mention.name}`,
+                                                    placeholder
+                                                );
+
+                                                return {
+                                                    placeholder,
+                                                    mention,
+                                                };
+                                            });
+
+                                            const optimized = await aiService.optimizePost(protectedContent);
+
+                                            let restoredContent = optimized;
+
+                                            for (const { placeholder, mention } of mentionPlaceholders) {
+                                                restoredContent = restoredContent.replace(
+                                                    placeholder,
+                                                    `@${mention.name}`
+                                                );
+                                            }
+
+                                            setContent(restoredContent);
+
                                         } catch (error) {
                                             console.error("AI Error:", error);
                                         } finally {
@@ -232,7 +445,8 @@ export function CreatePost({ onPostCreated }: { onPostCreated: (content: string,
                             )}
                             <button
                                 onClick={handlePost}
-                                disabled={(!content.trim() && !selectedFile) || isPosting}
+                                //disabled={(!content.trim() && !selectedFile) || isPosting}
+                                disabled={(!content.trim() && !selectedFile && !gifUrl) || isPosting}
                                 className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition-all hover:bg-blue-700 hover:shadow-primary/40 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {isPosting ? (

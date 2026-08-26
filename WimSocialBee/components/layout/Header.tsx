@@ -1,7 +1,7 @@
 "use client";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { Search, Bell, MessageSquare, Shield, User, LogOut, Menu, Moon, Sun } from "lucide-react";
+import { Search, Bell, MessageSquare, Shield, User, LogOut, Menu, Moon, Sun, Loader2 } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { NotificationDropdown } from "./NotificationDropdown";
@@ -9,6 +9,8 @@ import { MessagesDropdown } from "./MessagesDropdown";
 import { notificationService, Notification } from "@/services/NotificationService";
 import { searchService } from "@/services/SearchService";
 import { SearchResult } from "@/types/types";
+import { supabaseClient } from "@/lib/supabase-client";
+import { chatService, ConversationItem } from "@/services/ChatService";
 
 interface HeaderProps {
     mobileMenuOpen: boolean;
@@ -24,16 +26,32 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
     const [showUserMenu, setShowUserMenu] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+    const [isSearching, setIsSearching] = useState(false);
     const [showSearch, setShowSearch] = useState(false);
     const [notifications, setNotifications] = useState<Notification[]>([]);
+    const [unreadMsgCount, setUnreadMsgCount] = useState(0);
+    const [messageConversations, setMessageConversations] = useState<ConversationItem[]>([]);
     const notificationRef = useRef<HTMLDivElement>(null);
     const messageRef = useRef<HTMLDivElement>(null);
     const userMenuRef = useRef<HTMLDivElement>(null);
     const searchRef = useRef<HTMLDivElement>(null);
 
+    // Load conversations for messages dropdown and compute unread count
+    const loadMessageConversations = useCallback(async () => {
+        try {
+            const list = await chatService.getConversations();
+            setMessageConversations(list);
+            const totalUnread = list.reduce((sum, c) => sum + c.unreadCount, 0);
+            setUnreadMsgCount(totalUnread);
+        } catch (err) {
+            console.error("Failed to load message conversations:", err);
+        }
+    }, []);
+
     useEffect(() => {
         setMounted(true);
         loadNotifications();
+        loadMessageConversations();
 
         function handleClickOutside(event: MouseEvent) {
             if (notificationRef.current && !notificationRef.current.contains(event.target as Node)) {
@@ -56,6 +74,147 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
         };
     }, []);
 
+    // Setup Supabase Realtime subscription for current user's notifications
+    useEffect(() => {
+        if (!user?.id) return;
+
+        const handleIncomingNotification = (raw: any) => {
+            if (!raw || !raw.id || raw.type === 'chat') return;
+
+            const activeConversationId = typeof window !== 'undefined'
+                ? new URLSearchParams(window.location.search).get('conversation')
+                : null;
+
+            if (raw.type === 'chat' && activeConversationId && raw.content && typeof raw.content === 'string' && raw.content.includes(`"conversationId":"${activeConversationId}"`)) {
+                if (raw.id) {
+                    setNotifications((prev) => prev.map((n) => (n.id === raw.id ? { ...n, read: true } : n)));
+                }
+                return;
+            }
+
+            let displayContent = raw.content;
+            let postId: string | undefined;
+            let link: string | undefined;
+            let actorName: string | undefined;
+            let actorAvatar: string | undefined;
+            let conversationId: string | undefined;
+            let senderId: string | undefined;
+            let messageId: string | undefined;
+
+            if (typeof raw.content === "string" && raw.content.trim().startsWith("{")) {
+                try {
+                    const parsed = JSON.parse(raw.content);
+                    displayContent = parsed.preview || parsed.message || parsed.text || raw.content;
+                    postId = parsed.postId;
+                    link = parsed.link || (parsed.postId ? `/post/${parsed.postId}` : undefined);
+                    actorName = parsed.actorName;
+                    actorAvatar = parsed.actorAvatar;
+                    conversationId = parsed.conversationId;
+                    senderId = parsed.senderId;
+                    messageId = parsed.messageId;
+                    if (!link && conversationId) {
+                        link = `/messages?conversation=${conversationId}`;
+                    }
+                } catch {
+                    displayContent = raw.content;
+                }
+            }
+
+            if (!link && postId) {
+                link = `/post/${postId}`;
+            }
+
+            const formatted: Notification = {
+                id: raw.id,
+                type: raw.type,
+                content: displayContent,
+                postId,
+                link,
+                actorName,
+                actorAvatar,
+                conversationId,
+                senderId,
+                messageId,
+                timestamp: new Date(raw.createdAt || Date.now()).toISOString(),
+                read: raw.read || false,
+            };
+
+            setNotifications((prev) => {
+                if (prev.some((n) => n.id === formatted.id)) {
+                    return prev;
+                }
+                return [formatted, ...prev];
+            });
+        };
+
+        const channel = supabaseClient
+            .channel(`user-notifications-${user.id}`)
+            .on(
+                'postgres_changes',
+                {
+                    event: 'INSERT',
+                    schema: 'public',
+                    table: 'Notification',
+                    filter: `userId=eq.${user.id}`
+                },
+                (payload) => handleIncomingNotification(payload.new)
+            )
+            .on(
+                'broadcast',
+                { event: 'new-notification' },
+                (payload) => handleIncomingNotification(payload.payload)
+            )
+            .on(
+                'postgres_changes',
+                {
+                    event: 'UPDATE',
+                    schema: 'public',
+                    table: 'Notification',
+                    filter: `userId=eq.${user.id}`
+                },
+                (payload) => {
+                    const updated = payload.new;
+                    if (updated?.id) {
+                        setNotifications((prev) =>
+                            prev.map((n) => (n.id === updated.id ? { ...n, read: updated.read } : n))
+                        );
+                    }
+                }
+            )
+            .subscribe();
+
+        return () => {
+            supabaseClient.removeChannel(channel);
+        };
+    }, [user?.id]);
+
+    // Listen for incoming direct messages to update badge in real time
+    useEffect(() => {
+        if (!user?.id) return;
+
+        const dmChannel = supabaseClient.channel(`user-chat-${user.id}`);
+
+        dmChannel
+            .on('broadcast', { event: 'incoming-direct-message' }, async (payload) => {
+                const incoming = payload.payload as any;
+                const activeConversationId = typeof window !== 'undefined'
+                    ? new URLSearchParams(window.location.search).get('conversation')
+                    : null;
+
+                if (activeConversationId && incoming?.conversationId === activeConversationId) {
+                    await loadMessageConversations();
+                    return;
+                }
+
+                await loadMessageConversations();
+            })
+            .subscribe();
+
+        return () => {
+            supabaseClient.removeChannel(dmChannel);
+        };
+    }, [user?.id, loadMessageConversations]);
+
     const loadNotifications = async () => {
         const loaded = await notificationService.getAllNotifications();
         setNotifications(loaded);
@@ -77,16 +236,59 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
         const query = e.target.value;
         setSearchQuery(query);
         if (query.trim().length > 0) {
-            const results = await searchService.search(query);
-            setSearchResults(results);
-            setShowSearch(true);
+            setIsSearching(true);
+            try {
+                const results = await searchService.search(query);
+                setSearchResults(results);
+                setShowSearch(true);
+            } catch (err) {
+                console.error("Search error:", err);
+            } finally {
+                setIsSearching(false);
+            }
         } else {
             setSearchResults([]);
             setShowSearch(false);
+            setIsSearching(false);
         }
     };
 
     const unreadCount = notifications.filter(n => !n.read).length;
+
+    function Avatar({ name, src, size = 32, className = "" }: { name: string; src?: string | null; size?: number; className?: string }) {
+        const [imgError, setImgError] = useState(false);
+        const getInitials = (fullName: string) => {
+            if (!fullName) return "";
+            const parts = fullName.trim().split(/\s+/).filter(Boolean);
+            if (parts.length === 0) return "";
+            if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+            const first = parts[0].charAt(0).toUpperCase();
+            const last = parts[parts.length - 1].charAt(0).toUpperCase();
+            return `${first}${last}`;
+        };
+
+        const initials = getInitials(name) || name.charAt(0).toUpperCase();
+
+        if (src && !imgError) {
+            return (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                    src={src}
+                    alt={name}
+                    width={size}
+                    height={size}
+                    onError={() => setImgError(true)}
+                    className={`h-${Math.floor(size / 4)} w-${Math.floor(size / 4)} object-cover ${className}`}
+                />
+            );
+        }
+
+        return (
+            <div className={`flex h-${Math.floor(size / 4)} w-${Math.floor(size / 4)} items-center justify-center rounded-full bg-secondary text-sm font-semibold text-foreground ${className}`}>
+                {initials}
+            </div>
+        );
+    }
 
     // Remove the early return so the header container always renders
     // if (!user) return null;
@@ -105,7 +307,11 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
                 {/* Search bar - hidden on small screens */}
                 <div className="relative hidden sm:block flex-1 max-w-md lg:max-w-lg" ref={searchRef}>
                     <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                        <Search className="h-4 w-4 text-muted-foreground" />
+                        {isSearching ? (
+                            <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                        ) : (
+                            <Search className="h-4 w-4 text-muted-foreground" />
+                        )}
                     </div>
                     <input
                         type="text"
@@ -132,11 +338,7 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
                                     >
                                         {result.type === 'user' ? (
                                             <div className="h-8 w-8 overflow-hidden rounded-full border border-border bg-secondary">
-                                                <img
-                                                    src={result.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${result.title}`}
-                                                    alt={result.title}
-                                                    className="h-full w-full object-cover"
-                                                />
+                                                <Avatar name={result.title} src={result.image || null} size={32} />
                                             </div>
                                         ) : (
                                             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -187,12 +389,19 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
                                     setShowMessages(!showMessages);
                                     setShowNotifications(false);
                                     setShowUserMenu(false);
+                                    if (!showMessages) {
+                                        // Reload conversations when opening
+                                        loadMessageConversations();
+                                    }
                                 }}
                                 className={`relative rounded-full p-2 transition-colors hover:bg-secondary hover:text-foreground ${showMessages ? "bg-secondary text-foreground" : "text-muted-foreground"}`}
                             >
                                 <MessageSquare className="h-5 w-5" />
+                                {unreadMsgCount > 0 && (
+                                    <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary ring-2 ring-card"></span>
+                                )}
                             </button>
-                            {showMessages && <MessagesDropdown />}
+                            {showMessages && <MessagesDropdown conversations={messageConversations} />}
                         </div>
 
                         <div className="relative" ref={notificationRef}>
@@ -214,6 +423,7 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
                                     notifications={notifications}
                                     onMarkAllRead={handleMarkAllRead}
                                     onMarkRead={handleMarkRead}
+                                    onClose={() => setShowNotifications(false)}
                                 />
                             )}
                         </div>
@@ -234,11 +444,7 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
                                     <span className="text-xs text-muted-foreground">Employee</span>
                                 </div>
                                 <div className="h-9 w-9 overflow-hidden rounded-full border border-border bg-secondary">
-                                    <img
-                                        src={user.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`}
-                                        alt="User Avatar"
-                                        className="h-full w-full object-cover"
-                                    />
+                                    <Avatar name={user.name} src={user.avatar || null} size={36} />
                                 </div>
                             </button>
 
@@ -254,7 +460,7 @@ export function Header({ mobileMenuOpen, setMobileMenuOpen }: HeaderProps) {
                                         className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-secondary"
                                     >
                                         <User className="h-4 w-4" />
-                                        Modify Account
+                                        Profile
                                     </a>
                                     <button
                                         onClick={() => logout()}

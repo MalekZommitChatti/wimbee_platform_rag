@@ -138,20 +138,84 @@ export async function deletePrompt(id: string) {
 
     const { data: user, error: uError } = await supabase
         .from('User')
-        .select('id, role')
+        .select('id, role, category')
         .eq('email', session.user.email)
         .single();
 
-    if (uError || !user || (prompt.authorId !== user.id && user.role !== "admin")) {
-        throw new Error("Unauthorized");
+    if (uError || !user) throw new Error("User not found");
+
+    const isOwner = prompt.authorId === user.id;
+    const isAdmin = user.role === "admin";
+    const isTopManagement = user.category === "Top Management";
+
+    if (!isOwner && !isAdmin && !isTopManagement) {
+        throw new Error("Unauthorized: Only the creator, Admin, or Top Management can delete this prompt.");
     }
 
-    const { error } = await supabase
+    const { data: deletedPrompts, error } = await supabase
         .from('Prompt')
         .delete()
-        .eq('id', id);
+        .eq('id', id)
+        .select('id');
+
+    if (error) throw new Error(error.message);
+    if (!deletedPrompts || deletedPrompts.length === 0) throw new Error("Unauthorized or prompt could not be deleted");
+
+    revalidatePath("/prompts");
+}
+
+// ---------------------------------------------------------------------------
+// Hashtag search
+// ---------------------------------------------------------------------------
+
+/**
+ * Return prompts whose content or tags contain the given hashtag.
+ *
+ * Tags are stored as a comma-separated string, so we search both the
+ * `content` column (ilike) and filter the `tags` string in JS.
+ */
+export async function getPromptsByHashtag(hashtag: string): Promise<any[]> {
+    const normalised = hashtag.replace(/^#+/, "").toLowerCase();
+
+    // Word-boundary guard so #AI doesn't match #AIML in content
+    const boundary = new RegExp(
+        `(?<![a-zA-Z0-9_])#${normalised}(?![a-zA-Z0-9_])`,
+        "i"
+    );
+
+    const { data: prompts, error } = await supabase
+        .from("Prompt")
+        .select(`*, user:User(*)`)
+        .order("createdAt", { ascending: false });
 
     if (error) throw new Error(error.message);
 
-    revalidatePath("/prompts");
+    const allPrompts = prompts || [];
+
+    // Filter: match via content (word boundary) OR via tags CSV
+    const filtered = allPrompts.filter((p: any) => {
+        const inContent = boundary.test(p.content || "");
+        const inTags = (p.tags || "")
+            .split(",")
+            .map((t: string) => t.trim().toLowerCase())
+            .includes(normalised);
+        return inContent || inTags;
+    });
+
+    // Apply role-based filtering (same logic as getPrompts)
+    const session = await auth();
+    if (session?.user && (session.user as any).role === "user") {
+        const category = (session.user as any).category || "Public";
+        const { getFeaturesForCategory } = await import("@/actions/role");
+        const features = await getFeaturesForCategory(category);
+        if (features && features.allowed_prompts) {
+            return filtered.filter(
+                (p: any) =>
+                    features.allowed_prompts.includes(p.title) ||
+                    features.allowed_prompts.includes(p.category)
+            );
+        }
+    }
+
+    return filtered;
 }

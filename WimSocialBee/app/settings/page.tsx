@@ -1,119 +1,109 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Bell, Lock, User, Palette, Globe, Moon, Sun } from "lucide-react";
-import { useTheme } from "next-themes";
+import { useMemo, useState } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+
+import SettingsSidebar from "@/components/settings/SettingsSidebar";
+import ProfileSettings from "@/components/settings/ProfileSettings";
+import NotificationsSettings from "@/components/settings/NotificationsSettings";
+import AppearanceSettings from "@/components/settings/AppearanceSettings";
+import PrivacySettings from "@/components/settings/PrivacySettings";
+import SecuritySettings from "@/components/settings/SecuritySettings";
+import EmailSettings from "@/components/settings/EmailSettings";
 
 export default function SettingsPage() {
-    const { theme, setTheme } = useTheme();
-    const [mounted, setMounted] = useState(false);
-    const [notifications, setNotifications] = useState({
-        email: true,
-        push: false
-    });
+  const { status } = useAuth();
+  const [active, setActive] = useState<string>("profile");
 
-    // Avoid hydration mismatch
-    useEffect(() => {
-        setMounted(true);
-    }, []);
+  const sections = useMemo(
+    () => ({
+      profile: {
+        label: "Profile",
+        description: "Manage your personal information and profile picture.",
+        element: <ProfileSettings />,
+      },
+      notifications: {
+        label: "Notifications",
+        description: "Control in-app and push notification alerts.",
+        element: <NotificationsSettings />,
+      },
+      appearance: {
+        label: "Appearance",
+        description: "Choose your theme and visual preferences.",
+        element: <AppearanceSettings />,
+      },
+      security: {
+        label: "Security",
+        description: "Manage authentication, passwords, 2FA, and security alerts.",
+        element: <SecuritySettings />,
+      },
+      email: {
+        label: "Email Preferences",
+        description: "Configure email notifications and digest frequency.",
+        element: <EmailSettings />,
+      },
+      privacy: {
+        label: "Privacy & Visibility",
+        description: "Control profile visibility, post audience, and contact privacy.",
+        element: <PrivacySettings />,
+      },
+    }),
+    []
+  );
 
-    if (!mounted) {
-        return null;
-    }
-
+  if (status === "loading") {
     return (
-        <div className="mx-auto max-w-4xl space-y-8">
-            <div>
-                <h1 className="text-3xl font-bold tracking-tight text-foreground">Settings</h1>
-                <p className="mt-2 text-muted-foreground">Manage your account preferences and application settings.</p>
-            </div>
-
-            <div className="grid gap-6">
-                {/* Profile Settings */}
-                <div className="rounded-2xl border border-border bg-card p-6">
-                    <div className="flex items-center gap-4 mb-6">
-                        <div className="rounded-lg bg-primary/10 p-3 text-primary">
-                            <User className="h-6 w-6" />
-                        </div>
-                        <div>
-                            <h2 className="text-xl font-semibold text-foreground">Profile Settings</h2>
-                            <p className="text-sm text-muted-foreground">Update your personal information</p>
-                        </div>
-                    </div>
-                    <div className="space-y-4 pl-16">
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <div>
-                                <label className="block text-sm font-medium text-foreground mb-1">Full Name</label>
-                                <input type="text" className="w-full rounded-xl border border-border bg-background px-4 py-2" defaultValue="Habib Fehmi" />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-foreground mb-1">Job Title</label>
-                                <input type="text" className="w-full rounded-xl border border-border bg-background px-4 py-2" defaultValue="Product Designer" />
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Notifications */}
-                <div className="rounded-2xl border border-border bg-card p-6">
-                    <div className="flex items-center gap-4 mb-6">
-                        <div className="rounded-lg bg-orange-500/10 p-3 text-orange-600">
-                            <Bell className="h-6 w-6" />
-                        </div>
-                        <div>
-                            <h2 className="text-xl font-semibold text-foreground">Notifications</h2>
-                            <p className="text-sm text-muted-foreground">Configure how you receive alerts</p>
-                        </div>
-                    </div>
-                    <div className="space-y-4 pl-16">
-                        <div className="flex items-center justify-between">
-                            <span className="text-foreground">Email Notifications</span>
-                            <button
-                                onClick={() => setNotifications(prev => ({ ...prev, email: !prev.email }))}
-                                className={`relative h-6 w-11 rounded-full transition-colors ${notifications.email ? 'bg-primary' : 'bg-secondary'}`}
-                            >
-                                <span className={`block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${notifications.email ? 'translate-x-6' : 'translate-x-1'}`} />
-                            </button>
-                        </div>
-                        <div className="flex items-center justify-between">
-                            <span className="text-foreground">Push Notifications</span>
-                            <button
-                                onClick={() => setNotifications(prev => ({ ...prev, push: !prev.push }))}
-                                className={`relative h-6 w-11 rounded-full transition-colors ${notifications.push ? 'bg-primary' : 'bg-secondary'}`}
-                            >
-                                <span className={`block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${notifications.push ? 'translate-x-6' : 'translate-x-1'}`} />
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Appearance */}
-                <div className="rounded-2xl border border-border bg-card p-6">
-                    <div className="flex items-center gap-4 mb-6">
-                        <div className="rounded-lg bg-purple-500/10 p-3 text-purple-600">
-                            <Palette className="h-6 w-6" />
-                        </div>
-                        <div>
-                            <h2 className="text-xl font-semibold text-foreground">Appearance</h2>
-                            <p className="text-sm text-muted-foreground">Customize the look and feel</p>
-                        </div>
-                    </div>
-                    <div className="space-y-4 pl-16">
-                        <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                                <span className="text-foreground">Dark Mode</span>
-                                {theme === 'dark' ? <Moon className="h-4 w-4 text-muted-foreground" /> : <Sun className="h-4 w-4 text-muted-foreground" />}
-                            </div>
-                            <button
-                                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-                                className={`relative h-6 w-11 rounded-full transition-colors ${theme === 'dark' ? 'bg-primary' : 'bg-secondary'}`}
-                            >
-                                <span className={`block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${theme === 'dark' ? 'translate-x-6' : 'translate-x-1'}`} />
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <div className="animate-pulse space-y-4">
+          <div className="h-6 w-32 rounded bg-muted" />
+          <div className="h-4 w-72 rounded bg-muted" />
+          <div className="grid gap-6 pt-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+            <div className="h-80 rounded-2xl border border-border bg-muted/40" />
+            <div className="h-[520px] rounded-2xl border border-border bg-muted/40" />
+          </div>
         </div>
+      </div>
     );
+  }
+
+  const currentSection = sections[active as keyof typeof sections] ?? sections.profile;
+
+  return (
+    <div className="min-h-screen px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl">
+        <header className="mb-6">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-primary">Account</p>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-foreground">Settings</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Manage your account and application preferences.
+          </p>
+        </header>
+
+        <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+          <aside className="lg:sticky lg:top-20 lg:self-start">
+            <SettingsSidebar active={active} onSelect={setActive} />
+          </aside>
+
+          <main className="overflow-hidden rounded-2xl border border-border bg-card/80 shadow-sm backdrop-blur-sm">
+            <div className="border-b border-border bg-background/70 px-5 py-5 sm:px-6 lg:px-8">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                    Section
+                  </p>
+                  <h2 className="mt-2 text-2xl font-semibold text-foreground">
+                    {currentSection.label}
+                  </h2>
+                </div>
+                <p className="max-w-md text-sm text-muted-foreground">{currentSection.description}</p>
+              </div>
+            </div>
+
+            <div className="px-4 py-5 sm:px-6 lg:px-8 lg:py-7">{currentSection.element}</div>
+          </main>
+        </div>
+      </div>
+    </div>
+  );
 }
+

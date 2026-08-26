@@ -38,6 +38,7 @@ import { useSession } from "next-auth/react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { getChatHistory, getChatSessions, createChatSession, deleteChatSession, saveChatMessage } from "@/actions/chat";
+import { ConfirmationDialog } from "@/components/ui/Feedback";
 
 type BucketInfo = {
     bucket_name: string;
@@ -46,10 +47,10 @@ type BucketInfo = {
 };
 
 const SUGGESTIONS = [
-    { label: "Créer une image", icon: ImageIcon, color: "text-blue-400" },
-    { label: "Créer de la musique", icon: Music, color: "text-pink-400" },
-    { label: "Rédiger", icon: PenTool, color: "text-orange-400" },
-    { label: "Aide-moi à apprendre", icon: GraduationCap, color: "text-green-400" },
+    { label: "Créer une image", icon: ImageIcon, color: "text-blue-500 bg-blue-500/10" },
+    { label: "Créer de la musique", icon: Music, color: "text-purple-500 bg-purple-500/10" },
+    { label: "Rédiger", icon: PenTool, color: "text-amber-500 bg-amber-500/10" },
+    { label: "Aide-moi à apprendre", icon: GraduationCap, color: "text-emerald-500 bg-emerald-500/10" },
 ];
 
 // Key used to persist the user's active session across tab switches and
@@ -88,6 +89,7 @@ export function ChatInterface() {
     const [isHistoryLoading, setIsHistoryLoading] = useState(true);
     const [sessions, setSessions] = useState<any[]>([]);
     const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
+    const [sessionToDelete, setSessionToDelete] = useState<string | null>(null);
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
     const [copiedId, setCopiedId] = useState<number | null>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -186,8 +188,13 @@ export function ChatInterface() {
 
     const handleDeleteSession = async (e: React.MouseEvent, sessionId: string) => {
         e.stopPropagation();
-        if (!confirm("Supprimer cette discussion ?")) return;
-        
+        setSessionToDelete(sessionId);
+    };
+
+    const confirmDeleteSession = async () => {
+        if (!sessionToDelete) return;
+        const sessionId = sessionToDelete;
+        setSessionToDelete(null);
         try {
             await deleteChatSession(sessionId);
             const updatedSessions = sessions.filter(s => s.id !== sessionId);
@@ -531,73 +538,84 @@ export function ChatInterface() {
     const isLandingState = !isHistoryLoading && messages.length === 0;
 
     return (
-        <div className="flex h-full w-full bg-[#050505] text-foreground overflow-hidden font-sans selection:bg-blue-500/30">
-            {/* Dynamic background glow */}
-            <div className="fixed inset-0 pointer-events-none overflow-hidden">
-                <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-blue-600/10 rounded-full blur-[120px] animate-pulse" />
-                <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-purple-600/10 rounded-full blur-[120px] animate-pulse delay-1000" />
-            </div>
-
+        <div className="flex h-full w-full bg-background text-foreground overflow-hidden font-sans">
             {/* Sidebar */}
             <div 
-                className={`flex flex-col glass-panel transition-all duration-500 ease-in-out z-30 ${isSidebarOpen ? 'w-80' : 'w-0 opacity-0 pointer-events-none'}`}
+                className={`flex flex-col bg-card border-r border-border transition-all duration-300 ease-in-out z-30 ${isSidebarOpen ? 'w-72 sm:w-80' : 'w-0 opacity-0 pointer-events-none'}`}
             >
-                <div className="p-6 border-b border-white/5 flex items-center justify-between">
+                <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                        <div className="relative">
-                            <div className="absolute inset-0 bg-blue-500 blur-lg opacity-50 animate-glow" />
-                            <Bot className="h-7 w-7 text-white relative z-10" />
+                        <div className="p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary">
+                            <Bot className="h-5 w-5" />
                         </div>
-                        <span className="font-bold text-xl tracking-tight text-white">Wimbee <span className="text-blue-400">AI</span></span>
+                        <span className="font-bold text-lg tracking-tight text-foreground">
+                            Wimbee <span className="text-primary">AI</span>
+                        </span>
                     </div>
-                    <button onClick={() => setIsSidebarOpen(false)} className="p-2 hover:bg-white/10 rounded-full text-muted-foreground hover:text-white transition-all">
+                    <button 
+                        onClick={() => setIsSidebarOpen(false)} 
+                        className="p-1.5 hover:bg-secondary rounded-lg text-muted-foreground hover:text-foreground transition-all"
+                        title="Fermer la barre latérale"
+                    >
                         <PanelLeftClose className="h-5 w-5" />
                     </button>
                 </div>
                 
-                <div className="p-5">
+                <div className="p-4">
                     <button 
                         onClick={handleNewChat}
-                        className="w-full group flex items-center justify-center gap-2 px-4 py-4 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white rounded-2xl transition-all duration-300 shadow-lg shadow-blue-600/20 active:scale-95"
+                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-medium text-sm transition-all shadow-xs active:scale-98"
                     >
-                        <Plus className="h-5 w-5 group-hover:rotate-90 transition-transform duration-300" />
-                        <span className="font-bold">Nouvelle discussion</span>
+                        <Plus className="h-4 w-4" />
+                        <span>Nouvelle discussion</span>
                     </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto px-3 space-y-2 no-scrollbar pb-10">
-                    <div className="px-3 py-2 text-[10px] font-bold text-white/30 uppercase tracking-[0.2em]">Historique</div>
+                <div className="flex-1 overflow-y-auto px-3 space-y-1.5 no-scrollbar pb-6">
+                    <div className="px-3 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        Historique
+                    </div>
                     {sessions.map((s, index) => (
                         <div 
                             key={s.id || index}
                             onClick={() => handleSwitchSession(s.id)}
-                            className={`group relative flex items-center justify-between p-3.5 rounded-2xl cursor-pointer transition-all duration-300 ${currentSessionId === s.id ? 'bg-white/10 text-white shadow-inner' : 'text-white/50 hover:bg-white/5 hover:text-white'}`}
+                            className={`group relative flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all ${
+                                currentSessionId === s.id 
+                                    ? 'bg-secondary text-foreground font-semibold shadow-xs' 
+                                    : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
+                            }`}
                         >
                             {currentSessionId === s.id && (
-                                <div className="absolute left-0 w-1 h-6 bg-blue-500 rounded-r-full shadow-[0_0_10px_rgba(59,130,246,0.8)]" />
+                                <div className="absolute left-0 w-1 h-5 bg-primary rounded-r-full" />
                             )}
-                            <div className="flex items-center gap-3 overflow-hidden ml-1">
-                                <Clock className={`h-4 w-4 flex-shrink-0 ${currentSessionId === s.id ? 'text-blue-400' : 'opacity-40'}`} />
-                                <span className="text-sm font-semibold truncate">{s.title}</span>
+                            <div className="flex items-center gap-2.5 overflow-hidden ml-1">
+                                <Clock className={`h-4 w-4 shrink-0 ${currentSessionId === s.id ? 'text-primary' : 'opacity-50'}`} />
+                                <span className="text-sm truncate">{s.title || "Discussion sans titre"}</span>
                             </div>
                             <button 
                                 onClick={(e) => handleDeleteSession(e, s.id)}
-                                className="opacity-0 group-hover:opacity-100 p-2 hover:bg-red-500/20 hover:text-red-400 rounded-xl transition-all"
+                                className="opacity-0 group-hover:opacity-100 p-1 hover:bg-destructive/10 hover:text-destructive rounded-lg transition-all"
+                                title="Supprimer la discussion"
                             >
-                                <Trash2 className="h-4 w-4" />
+                                <Trash2 className="h-3.5 w-3.5" />
                             </button>
                         </div>
                     ))}
+                    {sessions.length === 0 && !isHistoryLoading && (
+                        <p className="text-xs text-muted-foreground/60 px-3 py-4 text-center">
+                            Aucune discussion précédente.
+                        </p>
+                    )}
                 </div>
 
-                <div className="p-5 border-t border-white/5 bg-black/20 backdrop-blur-md">
-                    <div className="flex items-center gap-3 p-3 rounded-2xl bg-white/5 border border-white/5">
-                        <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 flex items-center justify-center text-sm font-bold text-white shadow-lg">
-                            {userName[0]}
+                <div className="p-4 border-t border-border bg-secondary/30">
+                    <div className="flex items-center gap-3 p-2.5 rounded-xl bg-card border border-border">
+                        <div className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold shrink-0">
+                            {userName[0] || "U"}
                         </div>
                         <div className="flex-1 min-w-0">
-                            <p className="text-sm font-bold text-white truncate">{userName}</p>
-                            <p className="text-[10px] text-white/40 font-medium truncate">{session?.user?.email}</p>
+                            <p className="text-xs font-semibold text-foreground truncate">{userName || "Utilisateur"}</p>
+                            <p className="text-[11px] text-muted-foreground truncate">{session?.user?.email}</p>
                         </div>
                     </div>
                 </div>
@@ -605,46 +623,44 @@ export function ChatInterface() {
 
             {/* ── Bucket Selection Modal ──────────────────────────────────────────── */}
             {showBucketModal && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center">
+                <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
                     {/* Backdrop */}
                     <div
-                        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+                        className="absolute inset-0 bg-black/50 backdrop-blur-xs"
                         onClick={handleBucketCancel}
                     />
 
                     {/* Panel */}
-                    <div className="relative z-10 w-full max-w-sm mx-4 bg-[#181818] border border-white/10 rounded-[2rem] shadow-2xl shadow-black/60 p-8 animate-in fade-in zoom-in-95 duration-300">
+                    <div className="relative z-10 w-full max-w-sm bg-card border border-border rounded-2xl shadow-xl p-6 animate-in fade-in zoom-in-95 duration-200">
                         {/* Header */}
-                        <div className="flex items-center gap-4 mb-7">
-                            <div className="p-3 rounded-2xl bg-blue-500/10 border border-blue-500/20">
-                                <Folder className="h-6 w-6 text-blue-400" />
+                        <div className="flex items-center gap-3 mb-5">
+                            <div className="p-2.5 rounded-xl bg-primary/10 border border-primary/20 text-primary">
+                                <Folder className="h-5 w-5" />
                             </div>
                             <div>
-                                <h2 className="text-[17px] font-bold text-white leading-tight">
+                                <h2 className="text-base font-semibold text-foreground leading-tight">
                                     Choisir un espace de stockage
                                 </h2>
                                 {pendingAttachment && (
-                                    <p className="text-[12px] text-white/40 mt-0.5 truncate max-w-[220px]">
-                                        {pendingAttachment.name.length > 36
-                                            ? pendingAttachment.name.slice(0, 36) + "…"
-                                            : pendingAttachment.name}
+                                    <p className="text-xs text-muted-foreground mt-0.5 truncate max-w-[220px]">
+                                        {pendingAttachment.name}
                                     </p>
                                 )}
                             </div>
                         </div>
 
                         {/* Bucket list */}
-                        <div className="space-y-2.5">
+                        <div className="space-y-2">
                             {availableBuckets.map((bucket) => (
                                 <button
                                     key={bucket.bucket_name}
                                     onClick={() => handleBucketConfirm(bucket.bucket_name)}
-                                    className="w-full flex items-center gap-4 px-5 py-4 rounded-2xl bg-white/5 border border-white/8 hover:bg-blue-500/10 hover:border-blue-500/30 transition-all duration-200 group text-left"
+                                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-secondary/40 border border-border hover:bg-secondary hover:border-primary/40 transition-all group text-left"
                                 >
-                                    <div className="p-2 rounded-xl bg-white/5 group-hover:bg-blue-500/15 border border-white/8 group-hover:border-blue-500/30 transition-all flex-shrink-0">
-                                        <Folder className="h-4.5 w-4.5 text-white/40 group-hover:text-blue-400 transition-colors" />
+                                    <div className="p-1.5 rounded-lg bg-card border border-border group-hover:border-primary/30 transition-all shrink-0">
+                                        <Folder className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
                                     </div>
-                                    <span className="text-[15px] font-bold text-white/60 group-hover:text-white transition-colors truncate">
+                                    <span className="text-sm font-medium text-foreground group-hover:text-primary transition-colors truncate">
                                         {bucket.display_name}
                                     </span>
                                 </button>
@@ -654,7 +670,7 @@ export function ChatInterface() {
                         {/* Cancel */}
                         <button
                             onClick={handleBucketCancel}
-                            className="w-full mt-5 py-3 rounded-2xl text-[13px] font-bold text-white/30 hover:text-white/60 hover:bg-white/5 transition-all"
+                            className="w-full mt-4 py-2 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-all"
                         >
                             Annuler
                         </button>
@@ -662,95 +678,116 @@ export function ChatInterface() {
                 </div>
             )}
 
+            <ConfirmationDialog
+                open={sessionToDelete !== null}
+                title="Supprimer cette discussion ?"
+                message="Cette discussion et son historique seront définitivement supprimés."
+                confirmLabel="Supprimer"
+                cancelLabel="Annuler"
+                onCancel={() => setSessionToDelete(null)}
+                onConfirm={confirmDeleteSession}
+            />
+
             {/* Main Chat Area */}
             <div className="flex-1 flex flex-col relative h-full overflow-hidden z-20">
                 {/* Header Title Placement */}
-                <div className="absolute top-0 left-0 right-0 h-20 flex items-center justify-between px-8 z-40 bg-[#050505]/60 backdrop-blur-xl border-b border-white/5">
-                    <div className="flex items-center gap-5">
+                <div className="h-16 flex items-center justify-between px-6 z-40 bg-card/80 backdrop-blur-md border-b border-border">
+                    <div className="flex items-center gap-3">
                         {!isSidebarOpen && (
-                            <button onClick={() => setIsSidebarOpen(true)} className="p-2.5 hover:bg-white/10 rounded-full text-muted-foreground hover:text-white transition-all bg-white/5 border border-white/10">
+                            <button 
+                                onClick={() => setIsSidebarOpen(true)} 
+                                className="p-2 hover:bg-secondary rounded-xl text-muted-foreground hover:text-foreground transition-all border border-border"
+                                title="Ouvrir la barre latérale"
+                            >
                                 <PanelLeftOpen className="h-5 w-5" />
                             </button>
                         )}
-                        <div className="flex items-center gap-3 group cursor-default">
-                            <div className="p-2 rounded-xl bg-blue-500/10 border border-blue-500/20 group-hover:border-blue-500/40 transition-all">
-                                <Sparkles className="h-5 w-5 text-blue-400 animate-pulse" />
+                        <div className="flex items-center gap-2.5">
+                            <div className="p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary">
+                                <Sparkles className="h-4 w-4" />
                             </div>
-                            <span className="font-bold text-lg text-white/90">Assistant Wimbee</span>
+                            <span className="font-semibold text-base text-foreground">Assistant Wimbee</span>
                         </div>
                     </div>
                     
                     {!isLandingState && (
-                        <div className="hidden md:flex items-center gap-2.5 bg-white/5 px-5 py-2 rounded-2xl border border-white/10 shadow-sm">
-                            <div className="h-2 w-2 rounded-full bg-blue-500 animate-glow" />
-                            <span className="text-xs font-bold text-white/60 tracking-widest uppercase">
+                        <div className="hidden sm:flex items-center gap-2 bg-secondary/80 px-3.5 py-1.5 rounded-full border border-border text-xs font-medium text-muted-foreground">
+                            <div className="h-2 w-2 rounded-full bg-emerald-500" />
+                            <span className="truncate max-w-[200px]">
                                 {sessions.find(s => s.id === currentSessionId)?.title || "Discussion active"}
                             </span>
                         </div>
                     )}
 
                     <div className="flex items-center gap-2">
-                         <button className="p-2.5 hover:bg-white/10 rounded-full text-muted-foreground transition-all">
-                            <Wrench className="h-5 w-5" />
+                        <button 
+                            onClick={handleNewChat}
+                            className="p-2 hover:bg-secondary rounded-xl text-muted-foreground hover:text-foreground transition-all border border-transparent hover:border-border"
+                            title="Nouvelle discussion"
+                        >
+                            <MessageSquarePlus className="h-5 w-5" />
                         </button>
                     </div>
                 </div>
 
-                <div className={`flex-1 overflow-y-auto px-4 md:px-10 pt-28 pb-80 space-y-12 no-scrollbar scroll-smooth flex flex-col items-center ${isLandingState ? 'justify-center min-h-full' : ''}`}>
+                <div className={`flex-1 overflow-y-auto px-4 md:px-8 pt-6 pb-44 space-y-8 no-scrollbar scroll-smooth flex flex-col items-center ${isLandingState ? 'justify-center min-h-full' : ''}`}>
                     {isLandingState ? (
-                        <div className="w-full max-w-4xl px-4 animate-in fade-in slide-in-from-bottom-12 duration-1000 ease-out py-10">
-                            <div className="text-center space-y-8 mb-16">
-                                <div className="inline-flex items-center gap-4 text-4xl md:text-7xl font-bold tracking-tight">
-                                    <span className="bg-gradient-to-r from-blue-400 via-purple-500 to-pink-500 bg-clip-text text-transparent">
-                                        Bonjour {userName}
-                                    </span>
+                        <div className="w-full max-w-3xl px-4 py-8 animate-in fade-in slide-in-from-bottom-6 duration-500">
+                            <div className="text-center space-y-3 mb-10">
+                                <div className="inline-flex items-center justify-center p-3 rounded-2xl bg-primary/10 border border-primary/20 text-primary mb-2">
+                                    <Sparkles className="h-8 w-8" />
                                 </div>
-                                <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-white max-w-2xl mx-auto leading-[1.1]">
-                                    Comment puis-je vous aider aujourd'hui ?
+                                <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-foreground">
+                                    Bonjour {userName}
                                 </h1>
+                                <p className="text-base sm:text-lg text-muted-foreground max-w-xl mx-auto">
+                                    Comment puis-je vous aider aujourd'hui ? Posez une question ou sélectionnez une suggestion.
+                                </p>
                             </div>
 
                             {/* Suggestions Bar */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl mx-auto">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-2xl mx-auto">
                                 {SUGGESTIONS.map((s) => (
                                     <button
                                         key={s.label}
                                         onClick={() => handleSuggestionClick(s.label)}
-                                        className="group flex items-center gap-4 px-6 py-5 rounded-3xl bg-white/5 border border-white/5 hover:bg-white/10 hover:border-white/20 transition-all duration-300 hover:scale-[1.02] active:scale-95 shadow-xl"
+                                        className="group flex items-center gap-3.5 p-4 rounded-2xl bg-card border border-border hover:border-primary/40 hover:bg-secondary/40 transition-all duration-200 shadow-xs hover:shadow-sm text-left"
                                     >
-                                        <div className={`p-3 rounded-2xl bg-white/5 group-hover:bg-white/10 transition-colors`}>
-                                            <s.icon className={`h-6 w-6 ${s.color}`} />
+                                        <div className={`p-2.5 rounded-xl ${s.color}`}>
+                                            <s.icon className="h-5 w-5" />
                                         </div>
-                                        <span className="text-lg font-bold text-white/70 group-hover:text-white transition-colors tracking-tight">{s.label}</span>
+                                        <span className="text-sm font-medium text-foreground group-hover:text-primary transition-colors">
+                                            {s.label}
+                                        </span>
                                     </button>
                                 ))}
                             </div>
                         </div>
                     ) : (
-                        <div className="max-w-4xl w-full space-y-14 pb-10">
+                        <div className="max-w-3xl w-full space-y-8 pb-6">
                             {messages.map((message) => (
                                 <div
                                     key={message.id}
-                                    className={`flex flex-col gap-4 w-full animate-in fade-in slide-in-from-bottom-8 duration-700 ${message.role === "user" ? "items-end" : "items-start"}`}
+                                    className={`flex flex-col gap-2 w-full animate-in fade-in slide-in-from-bottom-4 duration-300 ${message.role === "user" ? "items-end" : "items-start"}`}
                                 >
                                     {message.role === "assistant" && (
-                                        <div className="flex gap-6 w-full group">
-                                            <div className="flex-shrink-0 mt-1">
-                                                <div className="p-2.5 rounded-2xl bg-blue-500/10 border border-blue-500/20 shadow-[0_0_15px_rgba(59,130,246,0.1)]">
-                                                    <Sparkles className="h-6 w-6 text-blue-400" />
+                                        <div className="flex gap-4 w-full group">
+                                            <div className="shrink-0 mt-1">
+                                                <div className="p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary">
+                                                    <Sparkles className="h-4 w-4" />
                                                 </div>
                                             </div>
-                                            <div className="flex-1 space-y-6">
-                                                {/* Copy button — top-right of every completed assistant message */}
+                                            <div className="flex-1 space-y-3 min-w-0">
+                                                {/* Copy button */}
                                                 {message.content && !message.isProcessing && (
                                                     <div className="flex justify-end -mt-1 mb-1">
                                                         <button
                                                             onClick={() => handleCopy(message.id, message.content)}
                                                             title="Copier le message"
-                                                            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all duration-200 active:scale-95
+                                                            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-all duration-200 active:scale-95
                                                                 ${copiedId === message.id
-                                                                    ? "bg-green-500/10 border-green-500/30 text-green-400"
-                                                                    : "bg-white/5 border-white/10 text-white/30 hover:bg-white/10 hover:text-white/70 hover:border-white/20"
+                                                                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                                                                    : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground"
                                                                 }`}
                                                         >
                                                             {copiedId === message.id
@@ -760,41 +797,42 @@ export function ChatInterface() {
                                                         </button>
                                                     </div>
                                                 )}
-                                                <div className="text-[18px] md:text-[20px] leading-[1.75] text-white/90 font-medium selection:bg-blue-500/40 font-sans tracking-tight">
+                                                
+                                                <div className="text-sm sm:text-base leading-relaxed text-foreground font-normal">
                                                     {message.content ? (
                                                         <ReactMarkdown
                                                             remarkPlugins={[remarkGfm]}
                                                             components={{
                                                                 // ── Tables ─────────────────────────────────────────
                                                                 table: ({ children }) => (
-                                                                    <div className="overflow-x-auto my-5 rounded-2xl border border-white/10 shadow-xl">
-                                                                        <table className="w-full border-collapse text-[15px]">
+                                                                    <div className="overflow-x-auto my-4 rounded-xl border border-border bg-card shadow-xs">
+                                                                        <table className="w-full border-collapse text-sm">
                                                                             {children}
                                                                         </table>
                                                                     </div>
                                                                 ),
                                                                 thead: ({ children }) => (
-                                                                    <thead className="bg-white/8 border-b border-white/10">
+                                                                    <thead className="bg-secondary/70 border-b border-border">
                                                                         {children}
                                                                     </thead>
                                                                 ),
                                                                 tbody: ({ children }) => (
-                                                                    <tbody className="divide-y divide-white/5">
+                                                                    <tbody className="divide-y divide-border">
                                                                         {children}
                                                                     </tbody>
                                                                 ),
                                                                 tr: ({ children }) => (
-                                                                    <tr className="hover:bg-white/5 transition-colors duration-150">
+                                                                    <tr className="hover:bg-secondary/30 transition-colors duration-150">
                                                                         {children}
                                                                     </tr>
                                                                 ),
                                                                 th: ({ children }) => (
-                                                                    <th className="px-5 py-3 text-left text-[12px] font-extrabold text-blue-300/90 uppercase tracking-[0.12em] whitespace-nowrap">
+                                                                    <th className="px-4 py-2.5 text-left text-xs font-semibold text-foreground uppercase tracking-wider whitespace-nowrap">
                                                                         {children}
                                                                     </th>
                                                                 ),
                                                                 td: ({ children }) => (
-                                                                    <td className="px-5 py-3 text-white/70 text-[14px] leading-relaxed">
+                                                                    <td className="px-4 py-2.5 text-foreground/90 text-sm leading-relaxed">
                                                                         {children}
                                                                     </td>
                                                                 ),
@@ -802,60 +840,60 @@ export function ChatInterface() {
                                                                 code: ({ node, className, children, ...props }: any) => {
                                                                     const isBlock = className?.includes("language-");
                                                                     return isBlock ? (
-                                                                        <pre className="bg-black/40 border border-white/10 rounded-2xl px-5 py-4 overflow-x-auto my-4 text-[14px] font-mono text-blue-200 leading-relaxed">
+                                                                        <pre className="bg-secondary/80 border border-border rounded-xl px-4 py-3 overflow-x-auto my-3 text-sm font-mono text-foreground leading-relaxed">
                                                                             <code>{children}</code>
                                                                         </pre>
                                                                     ) : (
-                                                                        <code className="bg-white/10 px-2 py-0.5 rounded-lg text-blue-300 text-[0.9em] font-mono" {...props}>
+                                                                        <code className="bg-secondary px-1.5 py-0.5 rounded-md text-primary font-mono text-xs border border-border" {...props}>
                                                                             {children}
                                                                         </code>
                                                                     );
                                                                 },
                                                                 // ── Headings ───────────────────────────────────────
-                                                                h1: ({ children }) => <h1 className="text-2xl font-extrabold text-white mt-7 mb-3 border-b border-white/10 pb-2">{children}</h1>,
-                                                                h2: ({ children }) => <h2 className="text-xl font-bold text-white/90 mt-6 mb-2">{children}</h2>,
-                                                                h3: ({ children }) => <h3 className="text-lg font-bold text-white/80 mt-4 mb-1.5">{children}</h3>,
+                                                                h1: ({ children }) => <h1 className="text-xl font-bold text-foreground mt-5 mb-2 border-b border-border pb-1.5">{children}</h1>,
+                                                                h2: ({ children }) => <h2 className="text-lg font-semibold text-foreground mt-4 mb-2">{children}</h2>,
+                                                                h3: ({ children }) => <h3 className="text-base font-semibold text-foreground mt-3 mb-1">{children}</h3>,
                                                                 // ── Lists ──────────────────────────────────────────
-                                                                ul: ({ children }) => <ul className="list-disc pl-6 space-y-1.5 my-3 text-white/80">{children}</ul>,
-                                                                ol: ({ children }) => <ol className="list-decimal pl-6 space-y-1.5 my-3 text-white/80">{children}</ol>,
+                                                                ul: ({ children }) => <ul className="list-disc pl-5 space-y-1 my-2 text-foreground/90">{children}</ul>,
+                                                                ol: ({ children }) => <ol className="list-decimal pl-5 space-y-1 my-2 text-foreground/90">{children}</ol>,
                                                                 li: ({ children }) => <li className="leading-relaxed">{children}</li>,
                                                                 // ── Paragraphs ─────────────────────────────────────
-                                                                p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
+                                                                p: ({ children }) => <p className="mb-2.5 last:mb-0">{children}</p>,
                                                                 // ── Inline ─────────────────────────────────────────
-                                                                strong: ({ children }) => <strong className="font-extrabold text-white">{children}</strong>,
-                                                                em: ({ children }) => <em className="italic text-white/75">{children}</em>,
+                                                                strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
+                                                                em: ({ children }) => <em className="italic text-foreground/85">{children}</em>,
                                                                 // ── Block quote ────────────────────────────────────
                                                                 blockquote: ({ children }) => (
-                                                                    <blockquote className="border-l-4 border-blue-500/50 pl-4 my-3 text-white/55 italic">
+                                                                    <blockquote className="border-l-2 border-primary/50 pl-3.5 my-2 text-muted-foreground italic">
                                                                         {children}
                                                                     </blockquote>
                                                                 ),
-                                                                hr: () => <hr className="border-white/10 my-5" />,
+                                                                hr: () => <hr className="border-border my-4" />,
                                                             }}
                                                         >
                                                             {message.content}
                                                         </ReactMarkdown>
                                                     ) : null}
 
-                                                    {/* Blinking cursor — only while streaming */}
+                                                    {/* Blinking cursor */}
                                                     {isLoading && !message.isProcessing && message.id === Math.max(...messages.filter(m => m.role === "assistant").map(m => m.id)) && message.content && (
-                                                        <span className="inline-block w-2 h-5 ml-1 align-middle bg-blue-500 animate-pulse rounded-full shadow-[0_0_10px_rgba(59,130,246,0.8)]" />
+                                                        <span className="inline-block w-1.5 h-4 ml-1 align-middle bg-primary animate-pulse rounded-full" />
                                                     )}
-                                                    {/* "Thinking…" placeholder — waiting for first token */}
+                                                    {/* "Thinking…" placeholder */}
                                                     {!message.content && !message.isProcessing && isLoading && message.id === Math.max(...messages.filter(m => m.role === "assistant").map(m => m.id)) && (
-                                                        <span className="text-white/40 italic text-lg block mt-2 animate-pulse">
+                                                        <span className="text-muted-foreground italic text-sm block mt-1 animate-pulse">
                                                             {isUploading ? "⏳ Enregistrement du document…" : "Réflexion en cours..."}
                                                         </span>
                                                     )}
                                                     {/* Upload processing placeholder */}
                                                     {!message.content && message.isProcessing && (
-                                                        <span className="text-white/40 italic text-lg block mt-2 animate-pulse">📄 Analyse du document en cours...</span>
+                                                        <span className="text-muted-foreground italic text-sm block mt-1 animate-pulse">📄 Analyse du document en cours...</span>
                                                     )}
                                                 </div>
 
                                                 {/* Sources Section */}
                                                 {message.sources && message.sources.length > 0 && message.content.length > 0 && (
-                                                    <div className="flex flex-wrap gap-3 pt-2 animate-in fade-in slide-in-from-top-4 duration-700">
+                                                    <div className="flex flex-wrap gap-2 pt-2 animate-in fade-in slide-in-from-top-2 duration-300">
                                                         {message.sources.map((src: any, idx: number) => {
                                                             const sourceText = typeof src === 'string'
                                                                 ? src
@@ -868,14 +906,14 @@ export function ChatInterface() {
                                                                     onClick={() => handleSourceClick(src)}
                                                                     disabled={!isClickable}
                                                                     title={isClickable ? `Ouvrir ${src.source}` : undefined}
-                                                                    className={`group/src flex items-center gap-2.5 px-4 py-2 bg-white/5 border border-white/10 rounded-2xl text-xs font-bold text-white/50 transition-all shadow-sm
+                                                                    className={`group/src flex items-center gap-2 px-3 py-1.5 bg-secondary/60 border border-border rounded-xl text-xs font-medium text-foreground/80 transition-all shadow-2xs
                                                                         ${isClickable
-                                                                            ? "hover:bg-blue-500/10 hover:text-blue-400 hover:border-blue-500/30 cursor-pointer active:scale-95"
+                                                                            ? "hover:bg-secondary hover:text-primary hover:border-primary/40 cursor-pointer active:scale-95"
                                                                             : "cursor-default"
                                                                         }`}
                                                                 >
-                                                                    <FileText className="h-3.5 w-3.5 text-blue-400/70 group-hover/src:text-blue-400 flex-shrink-0" />
-                                                                    {sourceText}
+                                                                    <FileText className="h-3.5 w-3.5 text-primary shrink-0" />
+                                                                    <span className="truncate max-w-[220px]">{sourceText}</span>
                                                                 </button>
                                                             );
                                                         })}
@@ -883,18 +921,12 @@ export function ChatInterface() {
                                                 )}
 
                                                 {/* AI Actions */}
-                                                <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-all duration-300 transform translate-y-2 group-hover:translate-y-0">
-                                                    <button className="p-2.5 text-white/30 hover:text-white hover:bg-white/10 rounded-xl transition-all border border-transparent hover:border-white/10">
-                                                        <ThumbsUp className="h-4.5 w-4.5" />
+                                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200 text-muted-foreground">
+                                                    <button className="p-1.5 hover:text-foreground hover:bg-secondary rounded-lg transition-all" title="Utile">
+                                                        <ThumbsUp className="h-3.5 w-3.5" />
                                                     </button>
-                                                    <button className="p-2.5 text-white/30 hover:text-white hover:bg-white/10 rounded-xl transition-all border border-transparent hover:border-white/10">
-                                                        <ThumbsDown className="h-4.5 w-4.5" />
-                                                    </button>
-                                                    <button className="p-2.5 text-white/30 hover:text-white hover:bg-white/10 rounded-xl transition-all border border-transparent hover:border-white/10">
-                                                        <Copy className="h-4.5 w-4.5" />
-                                                    </button>
-                                                    <button className="p-2.5 text-white/30 hover:text-white hover:bg-white/10 rounded-xl transition-all border border-transparent hover:border-white/10">
-                                                        <MoreHorizontal className="h-4.5 w-4.5" />
+                                                    <button className="p-1.5 hover:text-foreground hover:bg-secondary rounded-lg transition-all" title="Pas utile">
+                                                        <ThumbsDown className="h-3.5 w-3.5" />
                                                     </button>
                                                 </div>
                                             </div>
@@ -903,25 +935,23 @@ export function ChatInterface() {
 
                                     {message.role === "user" && (
                                         message.isFileUpload ? (
-                                            /* Legacy standalone PDF attachment chip (doUpload path) */
-                                            <div className="flex items-center gap-3 px-6 py-4 rounded-[2rem] rounded-tr-sm bg-white/5 border border-blue-500/30 text-white/80 shadow-lg max-w-[85%] md:max-w-[70%]">
-                                                <div className="p-2 rounded-xl bg-blue-500/20 border border-blue-500/30">
-                                                    <FileText className="h-5 w-5 text-blue-400" />
+                                            <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl rounded-tr-xs bg-secondary border border-border text-foreground text-sm shadow-xs max-w-[85%] sm:max-w-[75%]">
+                                                <div className="p-1.5 rounded-lg bg-primary/10 text-primary">
+                                                    <FileText className="h-4 w-4" />
                                                 </div>
-                                                <span className="text-[16px] font-bold truncate">{message.content.replace("📄 ", "")}</span>
+                                                <span className="font-medium truncate">{message.content.replace("📄 ", "")}</span>
                                             </div>
                                         ) : (
-                                            /* Text bubble — with optional inline-attachment chip above */
-                                            <div className="flex flex-col items-end gap-2 max-w-[85%] md:max-w-[70%]">
+                                            <div className="flex flex-col items-end gap-1.5 max-w-[85%] sm:max-w-[75%]">
                                                 {message.attachmentName && (
-                                                    <div className="flex items-center gap-2 px-4 py-2 bg-white/5 border border-blue-500/30 rounded-2xl self-end">
-                                                        <FileText className="h-4 w-4 text-blue-400 flex-shrink-0" />
-                                                        <span className="text-sm font-semibold text-white/60 truncate max-w-[220px]">
+                                                    <div className="flex items-center gap-2 px-3 py-1 bg-secondary border border-border rounded-xl self-end text-xs text-muted-foreground">
+                                                        <FileText className="h-3.5 w-3.5 text-primary shrink-0" />
+                                                        <span className="font-medium truncate max-w-[200px]">
                                                             {message.attachmentName}
                                                         </span>
                                                     </div>
                                                 )}
-                                                <div className="bg-gradient-to-br from-blue-600 to-blue-700 text-white px-8 py-5 rounded-[2.5rem] rounded-tr-sm text-[18px] md:text-[20px] shadow-2xl shadow-blue-900/20 leading-relaxed font-bold tracking-tight border border-white/10 w-full">
+                                                <div className="bg-primary text-primary-foreground px-5 py-3 rounded-2xl rounded-tr-xs text-sm sm:text-base font-normal shadow-xs leading-relaxed">
                                                     {message.content}
                                                 </div>
                                             </div>
@@ -935,111 +965,96 @@ export function ChatInterface() {
                 </div>
 
                 {/* Fixed Bottom Central Input Area */}
-                <div className="absolute bottom-0 left-0 right-0 z-50">
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#050505] via-[#050505] to-transparent h-[150%] -top-[50%] pointer-events-none" />
-                    <div className="relative p-6 md:p-10">
-                        <div className="max-w-4xl mx-auto relative">
-                            <div className="relative group">
-                                <div className="absolute -inset-1 bg-gradient-to-r from-blue-600/10 via-purple-600/10 to-blue-600/10 rounded-[2.5rem] blur-xl opacity-50 group-focus-within:opacity-100 transition duration-700" />
-                                <div className="relative flex flex-col rounded-[2.5rem] bg-[#1a1a1a]/90 backdrop-blur-3xl border border-white/10 p-5 shadow-2xl focus-within:border-blue-500/30 transition-all duration-300">
-                                    {/* Pending attachment chip — shown inside the box before the textarea */}
-                                    {pendingAttachment && (
-                                        <div className="flex items-center gap-2 px-3 pb-3">
-                                            <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-blue-500/10 border border-blue-500/30 rounded-2xl text-sm max-w-xs">
-                                                <FileText className="h-4 w-4 text-blue-400 flex-shrink-0" />
-                                                <span className="text-white/70 font-medium truncate">
-                                                    {pendingAttachment.name}
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => { setPendingAttachment(null); setPendingBucket(null); }}
-                                                    className="text-white/30 hover:text-white transition-colors ml-0.5 flex-shrink-0"
-                                                    title="Retirer le fichier"
-                                                >
-                                                    <X className="h-3.5 w-3.5" />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-                                    <textarea
-                                        ref={textareaRef}
-                                        value={input}
-                                        onChange={(e) => setInput(e.target.value)}
-                                        placeholder="Posez votre question ici..."
-                                        className="w-full bg-transparent px-4 py-2 text-xl md:text-2xl text-white border-none focus:ring-0 placeholder:text-white/20 resize-none min-h-[44px] overflow-y-auto leading-relaxed no-scrollbar focus:outline-none font-bold"
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter' && !e.shiftKey) {
-                                                e.preventDefault();
-                                                handleSubmit();
-                                            }
-                                        }}
-                                    />
-                                    {/* Hidden file input — triggered by the paperclip button */}
-                                    <input
-                                        ref={fileInputRef}
-                                        type="file"
-                                        accept=".pdf,.xlsx,.xls,.csv"
-                                        className="hidden"
-                                        onChange={handleFileChange}
-                                    />
-
-                                    <div className="flex items-center justify-between mt-4 px-2">
-                                        <div className="flex items-center gap-2">
-                                            {/* New discussion */}
-                                            <button
-                                                type="button"
-                                                onClick={handleNewChat}
-                                                className="p-2.5 text-white/50 hover:text-blue-400 hover:bg-white/5 rounded-xl transition-all"
-                                                title="Nouvelle discussion"
-                                            >
-                                                <Plus className="h-6 w-6" />
-                                            </button>
-                                            {/* PDF upload */}
-                                            <button
-                                                type="button"
-                                                onClick={() => fileInputRef.current?.click()}
-                                                disabled={isUploading || isLoading}
-                                                className="p-2.5 text-white/50 hover:text-blue-400 hover:bg-white/5 rounded-xl transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                                                title="Joindre un document (PDF, Excel, CSV)"
-                                            >
-                                                {isUploading
-                                                    ? <RefreshCw className="h-6 w-6 animate-spin text-blue-400" />
-                                                    : <Paperclip className="h-6 w-6" />
-                                                }
-                                            </button>
-                                            <button type="button" className="p-2.5 text-white/50 hover:text-white hover:bg-white/5 rounded-xl transition-all">
-                                                <Mic className="h-6 w-6" />
-                                            </button>
-                                        </div>
-                                        <div className="flex items-center gap-4">
-                                            {isLoading ? (
-                                                /* Stop button — aborts the current generation */
-                                                <button
-                                                    onClick={handleStop}
-                                                    className="flex items-center gap-3 px-8 py-2.5 rounded-2xl font-bold bg-red-600/80 text-white hover:bg-red-500 transition-all transform active:scale-95 shadow-xl shadow-red-900/20 border border-red-500/30"
-                                                >
-                                                    <span className="hidden md:inline">Arrêter</span>
-                                                    <Square className="h-5 w-5 fill-current" />
-                                                </button>
-                                            ) : (
-                                                /* Send button */
-                                                <button
-                                                    onClick={() => handleSubmit()}
-                                                    disabled={!input.trim()}
-                                                    className={`flex items-center gap-3 px-8 py-2.5 rounded-2xl font-bold transition-all transform active:scale-95 shadow-xl ${input.trim() ? "bg-blue-600 text-white hover:bg-blue-500 shadow-blue-600/20" : "bg-white/10 text-white/30 border border-white/5"}`}
-                                                >
-                                                    <span className="hidden md:inline">Envoyer</span>
-                                                    <Send className="h-5 w-5" />
-                                                </button>
-                                            )}
-                                        </div>
+                <div className="absolute bottom-0 left-0 right-0 z-50 pointer-events-none p-4 sm:p-6 bg-gradient-to-t from-background via-background/95 to-transparent">
+                    <div className="max-w-3xl mx-auto pointer-events-auto">
+                        <div className="relative rounded-2xl bg-card border border-border shadow-md focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 transition-all p-3 sm:p-4">
+                            {/* Pending attachment chip */}
+                            {pendingAttachment && (
+                                <div className="flex items-center gap-2 pb-2">
+                                    <div className="inline-flex items-center gap-2 px-3 py-1 bg-secondary border border-border rounded-xl text-xs max-w-xs text-foreground">
+                                        <FileText className="h-3.5 w-3.5 text-primary shrink-0" />
+                                        <span className="font-medium truncate">
+                                            {pendingAttachment.name}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => { setPendingAttachment(null); setPendingBucket(null); }}
+                                            className="text-muted-foreground hover:text-foreground transition-colors ml-0.5 shrink-0"
+                                            title="Retirer le fichier"
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
                                     </div>
                                 </div>
-                            </div>
-                            <div className="mt-6 text-center opacity-30">
-                                <p className="text-[9px] text-white font-bold uppercase tracking-[0.3em]">
-                                    Wimbee Assistant • IA générative de confiance
-                                </p>
+                            )}
+
+                            <textarea
+                                ref={textareaRef}
+                                value={input}
+                                onChange={(e) => setInput(e.target.value)}
+                                placeholder="Posez votre question ici... (Entrée pour envoyer)"
+                                className="w-full bg-transparent px-1 py-1 text-sm sm:text-base text-foreground border-none placeholder:text-muted-foreground resize-none min-h-[44px] max-h-36 overflow-y-auto leading-relaxed no-scrollbar focus:outline-none"
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                        e.preventDefault();
+                                        handleSubmit();
+                                    }
+                                }}
+                            />
+
+                            {/* Hidden file input */}
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept=".pdf,.xlsx,.xls,.csv"
+                                className="hidden"
+                                onChange={handleFileChange}
+                            />
+
+                            <div className="flex items-center justify-between mt-2 pt-2 border-t border-border/50">
+                                <div className="flex items-center gap-1">
+                                    <button
+                                        type="button"
+                                        onClick={handleNewChat}
+                                        className="p-2 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-xl transition-all"
+                                        title="Nouvelle discussion"
+                                    >
+                                        <Plus className="h-4 w-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => fileInputRef.current?.click()}
+                                        disabled={isUploading || isLoading}
+                                        className="p-2 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                                        title="Joindre un document (PDF, Excel, CSV)"
+                                    >
+                                        {isUploading
+                                            ? <RefreshCw className="h-4 w-4 animate-spin text-primary" />
+                                            : <Paperclip className="h-4 w-4" />
+                                        }
+                                    </button>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    {isLoading ? (
+                                        <button
+                                            onClick={handleStop}
+                                            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-medium text-xs bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-all shadow-xs"
+                                        >
+                                            <span>Arrêter</span>
+                                            <Square className="h-3.5 w-3.5 fill-current" />
+                                        </button>
+                                    ) : (
+                                        <button
+                                            onClick={() => handleSubmit()}
+                                            disabled={!input.trim()}
+                                            className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl font-medium text-xs bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-xs"
+                                        >
+                                            <span>Envoyer</span>
+                                            <Send className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
                             </div>
                         </div>
                     </div>

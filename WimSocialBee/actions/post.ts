@@ -5,31 +5,15 @@ import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { notifyAllUsers, createNotification } from "./notification";
 
-export async function getPosts() {
-    const session = await auth();
-    const currentUserId = (session?.user as any)?.id;
+function mapPost(post: any, currentUserId?: string) {
+    const postGroups = Array.isArray(post.post_groups) 
+        ? post.post_groups.map((pg: any) => pg.group).filter(Boolean)
+        : [];
 
-    const { data: posts, error } = await supabase
-        .from('Post')
-        .select(`
-            id,
-            content,
-            image,
-            createdAt,
-            author:User(name, jobTitle, image, email),
-            likes:Like(userId),
-            comments:Comment(count)
-        `)
-        .order('createdAt', { ascending: false });
-
-    if (error) {
-        console.error("[GET_POSTS] Error:", error);
-        throw new Error(error.message);
-    }
-
-    return (posts || []).map((post: any) => ({
+    return {
         id: post.id,
         author: {
+            id: post.author?.id || undefined,
             name: post.author?.name || "Unknown",
             role: post.author?.jobTitle || "Employee",
             avatar: post.author?.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${post.author?.email}`,
@@ -37,14 +21,167 @@ export async function getPosts() {
         content: post.content,
         timestamp: new Date(post.createdAt).toLocaleString(),
         likes: post.likes?.length || 0,
-        hasLiked: currentUserId ? post.likes?.some((l: any) => l.userId === currentUserId || l.authorId === currentUserId) : false,
+        hasLiked: currentUserId ? post.likes?.some((l: any) => l.userId === currentUserId) : false,
         comments: post.comments?.[0]?.count || 0,
         image: post.image || undefined,
+        gifUrl: post.gif_url || undefined,
+        audience: post.audience || "public",
+        groups: postGroups,
         createdAt: new Date(post.createdAt)
-    }));
+    };
 }
 
-export async function createPost(content: string, image?: string) {
+const POST_SELECT = `
+    id,
+    content,
+    image,
+    gif_url,
+    createdAt,
+    audience,
+    author:User(id, name, jobTitle, image, email),
+    likes:Like(userId),
+    comments:Comment(count),
+    post_groups(group:groups(id, name, color))
+`;
+
+export async function getPosts(options?: { offset?: number; limit?: number }) {
+    const session = await auth();
+    let currentUserId = (session?.user as any)?.id;
+    let isAdmin = (session?.user as any)?.role === "admin";
+
+    // If session doesn't have id, fetch from DB
+    if (!currentUserId && session?.user?.email) {
+        const { data: dbUser } = await supabase
+            .from('User')
+            .select('id, role')
+            .eq('email', session.user.email)
+            .single();
+        if (dbUser) {
+            currentUserId = dbUser.id;
+            isAdmin = (dbUser.role || "").toLowerCase() === "admin";
+        }
+    }
+
+    const offset = options?.offset ?? 0;
+    const limit = options?.limit ?? 8;
+
+    // Get user's group IDs for server-side visibility enforcement
+    let userGroupIds: string[] = [];
+    if (currentUserId && !isAdmin) {
+        const { data: userMemberships } = await supabase
+            .from('group_members')
+            .select('group_id')
+            .eq('user_id', currentUserId);
+        if (userMemberships) {
+            userGroupIds = userMemberships.map((m: any) => m.group_id);
+        }
+    }
+
+    let query = supabase
+        .from('Post')
+        .select(POST_SELECT)
+        .order('createdAt', { ascending: false });
+
+    // Fetch extra to calculate pagination
+    query = query.range(offset, offset + limit * 3);
+
+    const { data: posts, error } = await query;
+
+    if (error) {
+        console.error("[GET_POSTS] Error:", error);
+        throw new Error(error.message);
+    }
+
+    const rows = posts || [];
+
+    // Server-side Visibility Enforcement:
+    // 1. Admin sees everything.
+    // 2. Author sees own posts.
+    // 3. Public posts are visible to all authenticated users.
+    // 4. Targeted group posts are only visible if user is a member of at least one targeted group.
+    const visiblePosts = rows.filter((p: any) => {
+        if (isAdmin) return true;
+        if (currentUserId && p.author?.id === currentUserId) return true;
+        if (!p.audience || p.audience === "public") return true;
+
+        if (p.audience === "groups" && Array.isArray(p.post_groups) && p.post_groups.length > 0) {
+            return p.post_groups.some((pg: any) => pg.group?.id && userGroupIds.includes(pg.group.id));
+        }
+
+        return false;
+    });
+
+    const hasMore = visiblePosts.length > limit;
+    const page = visiblePosts.slice(0, limit);
+
+    return {
+        posts: page.map((post: any) => mapPost(post, currentUserId)),
+        hasMore,
+    };
+}
+
+export async function getPostById(id: string) {
+    const session = await auth();
+    let currentUserId = (session?.user as any)?.id;
+    let isAdmin = (session?.user as any)?.role === "admin";
+
+    if (!currentUserId && session?.user?.email) {
+        const { data: dbUser } = await supabase
+            .from('User')
+            .select('id, role')
+            .eq('email', session.user.email)
+            .single();
+        if (dbUser) {
+            currentUserId = dbUser.id;
+            isAdmin = (dbUser.role || "").toLowerCase() === "admin";
+        }
+    }
+
+    const { data: post, error } = await supabase
+        .from('Post')
+        .select(POST_SELECT)
+        .eq('id', id)
+        .single();
+
+    if (error || !post) return null;
+
+    // Server-side visibility check
+    if (!isAdmin && currentUserId && post.author?.id !== currentUserId && post.audience === "groups") {
+        const { data: userMemberships } = await supabase
+            .from('group_members')
+            .select('group_id')
+            .eq('user_id', currentUserId);
+        const userGroupIds = (userMemberships || []).map((m: any) => m.group_id);
+        const canView = Array.isArray(post.post_groups) && post.post_groups.some((pg: any) => pg.group?.id && userGroupIds.includes(pg.group.id));
+        if (!canView) {
+            return null; // Not authorized to view group post
+        }
+    }
+
+    return mapPost(post, currentUserId);
+}
+
+
+function extractMentionedUserIds(content: string): string[] {
+    if (!content) return [];
+    const ids = new Set<string>();
+    const regex = /@\[([^\]]+)\]\((?:user:|id:)?([^)]+)\)/g;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(content)) !== null) {
+        if (match[2]) {
+            ids.add(match[2]);
+        }
+    }
+    return Array.from(ids);
+}
+
+export async function createPost(
+    content: string, 
+    image?: string, 
+    gifUrl?: string, 
+    audience: "public" | "groups" = "public", 
+    groupIds: string[] = []
+) {
     const session = await auth();
     if (!session?.user?.email) throw new Error("Not authenticated");
 
@@ -61,7 +198,9 @@ export async function createPost(content: string, image?: string) {
         .insert({
             content,
             image,
+            gif_url: gifUrl || null,
             authorId: user.id,
+            audience: audience || 'public',
             updatedAt: new Date().toISOString()
         })
         .select()
@@ -69,8 +208,53 @@ export async function createPost(content: string, image?: string) {
 
     if (error) throw new Error(error.message);
 
-    // Notify all users about the new post
-    await notifyAllUsers("post", `${session.user.name} shared a new post: "${content.substring(0, 50)}..."`);
+    // If targeted to groups, save associations into post_groups
+    if (audience === "groups" && Array.isArray(groupIds) && groupIds.length > 0) {
+        const postGroupRows = groupIds.map((gId) => ({
+            post_id: post.id,
+            group_id: gId,
+        }));
+        const { error: pgError } = await supabase
+            .from('post_groups')
+            .insert(postGroupRows);
+        if (pgError) {
+            console.error("[createPost] Error saving post_groups:", pgError.message);
+        }
+    }
+
+    // Notify users about the new post in-app
+    await notifyAllUsers(
+        "post",
+        JSON.stringify({
+            message: `${session.user.name || "Someone"} shared a new post: "${content.substring(0, 45)}..."`,
+            postId: post.id,
+            link: `/post/${post.id}`,
+            actorName: session.user.name
+        })
+    );
+
+    // Notify mentioned users (excluding author, deduplicated)
+    const mentionedIds = extractMentionedUserIds(content);
+    for (const mentionedId of mentionedIds) {
+        if (mentionedId !== user.id) {
+            try {
+                await createNotification(
+                    mentionedId,
+                    "mention",
+                    JSON.stringify({
+                        message: `${session.user.name || "Someone"} mentioned you in a post.`,
+                        postId: post.id,
+                        link: `/post/${post.id}`,
+                        actorName: session.user.name,
+                        actorId: user.id
+                    }),
+                    user.id
+                );
+            } catch (mErr) {
+                console.error("[CREATE_POST_MENTION_ERROR]", mErr, "for user", mentionedId);
+            }
+        }
+    }
 
     revalidatePath("/");
     return post;
@@ -103,6 +287,7 @@ export async function deletePost(id: string) {
 
     if (error) throw new Error(error.message);
     revalidatePath("/");
+    revalidatePath(`/post/${id}`);
 }
 
 export async function updatePost(id: string, content: string) {
@@ -113,7 +298,8 @@ export async function updatePost(id: string, content: string) {
         .from('Post')
         .select(`
             id,
-            author:User(email)
+            content,
+            author:User(email, id)
         `)
         .eq('id', id)
         .single();
@@ -124,21 +310,49 @@ export async function updatePost(id: string, content: string) {
 
     const { error } = await supabase
         .from('Post')
-        .update({ 
+        .update({
             content,
             updatedAt: new Date().toISOString()
         })
         .eq('id', id);
 
     if (error) throw new Error(error.message);
+
+    // Notify newly mentioned users (not already present in previous post content)
+    const authorId = (post.author as any)?.id || (session.user as any)?.id;
+    const previousMentionedIds = new Set(extractMentionedUserIds(post.content || ""));
+    const currentMentionedIds = extractMentionedUserIds(content);
+
+    for (const mentionedId of currentMentionedIds) {
+        if (mentionedId !== authorId && !previousMentionedIds.has(mentionedId)) {
+            try {
+                await createNotification(
+                    mentionedId,
+                    "mention",
+                    JSON.stringify({
+                        message: `${session.user.name || "Someone"} mentioned you in an updated post.`,
+                        postId: id,
+                        link: `/post/${id}`,
+                        actorName: session.user.name,
+                        actorId: authorId
+                    }),
+                    authorId
+                );
+            } catch (mErr) {
+                console.error("[UPDATE_POST_MENTION_ERROR]", mErr, "for user", mentionedId);
+            }
+        }
+    }
+
     revalidatePath("/");
+    revalidatePath(`/post/${id}`);
 }
 export async function toggleLike(postId: string) {
     const session = await auth();
     if (!session?.user) throw new Error("Not authenticated");
 
     const userId = (session.user as any).id;
-    
+
     // Fetch post to get authorId
     const { data: post, error: postError } = await supabase
         .from('Post')
@@ -164,21 +378,40 @@ export async function toggleLike(postId: string) {
         await supabase
             .from('Like')
             .insert({ id: crypto.randomUUID(), postId, userId });
-        
+
         // Notify author (if not self)
         if (post.authorId !== userId) {
-            await createNotification(
-                post.authorId,
-                "like",
-                `${session.user.name} liked your post: "${post.content.substring(0, 30)}..."`
-            );
+            // Check if an existing like notification for this post & author already exists
+            const { data: existingNotifs } = await supabase
+                .from('Notification')
+                .select('id')
+                .eq('userId', post.authorId)
+                .eq('type', 'like')
+                .like('content', `%"postId":"${postId}"%`)
+                .limit(1);
+
+            if (!existingNotifs || existingNotifs.length === 0) {
+                await createNotification(
+                    post.authorId,
+                    "like",
+                    JSON.stringify({
+                        message: `${session.user.name || "Someone"} liked your post.`,
+                        postId: postId,
+                        link: `/post/${postId}`,
+                        actorName: session.user.name,
+                        actorId: userId
+                    }),
+                    userId
+                );
+            }
         }
     }
 
     revalidatePath("/");
+    revalidatePath(`/post/${postId}`);
 }
 
-export async function addComment(postId: string, content: string) {
+export async function addComment(postId: string, content: string, gifUrl?: string) {
     const session = await auth();
     if (!session?.user) throw new Error("Not authenticated");
 
@@ -200,6 +433,7 @@ export async function addComment(postId: string, content: string) {
             postId,
             authorId: userId,
             content,
+            gif_url: gifUrl || null,
             updatedAt: new Date().toISOString()
         })
         .select()
@@ -212,33 +446,259 @@ export async function addComment(postId: string, content: string) {
         await createNotification(
             post.authorId,
             "comment",
-            `${session.user.name} commented on your post: "${content.substring(0, 30)}..."`
+            JSON.stringify({
+                message: `${session.user.name || "Someone"} commented on your post.`,
+                postId: postId,
+                link: `/post/${postId}`,
+                actorName: session.user.name,
+                actorId: userId
+            }),
+            userId
         );
     }
 
+    // Notify mentioned users in the comment (excluding commenter, deduplicated)
+    const mentionedIds = extractMentionedUserIds(content);
+    for (const mentionedId of mentionedIds) {
+        if (mentionedId !== userId) {
+            try {
+                await createNotification(
+                    mentionedId,
+                    "mention",
+                    JSON.stringify({
+                        message: `${session.user.name || "Someone"} mentioned you in a comment.`,
+                        postId: postId,
+                        link: `/post/${postId}`,
+                        actorName: session.user.name,
+                        actorId: userId
+                    }),
+                    userId
+                );
+            } catch (mErr) {
+                console.error("[ADD_COMMENT_MENTION_ERROR]", mErr, "for user", mentionedId);
+            }
+        }
+    }
+
     revalidatePath("/");
+    revalidatePath(`/post/${postId}`);
     return data;
 }
 
-export async function getComments(postId: string) {
+export async function deleteComment(commentId: string) {
+    const session = await auth();
+    if (!session?.user?.email) throw new Error("Not authenticated");
+
+    const currentUserId = (session.user as any)?.id;
+    const currentUserEmail = session.user.email;
+
+    // Fetch comment to check ownership
+    const { data: comment, error: cError } = await supabase
+        .from('Comment')
+        .select(`
+            id,
+            postId,
+            authorId,
+            author:User(id, email)
+        `)
+        .eq('id', commentId)
+        .single();
+
+    if (cError || !comment) throw new Error("Comment not found");
+
+    // Check authorization: authorId matches session user id or email matches
+    const isAuthor = (comment.author as any)?.email === currentUserEmail ||
+        comment.authorId === currentUserId ||
+        (comment.author as any)?.id === currentUserId;
+
+    if (!isAuthor) {
+        throw new Error("Unauthorized");
+    }
+
+    const { error: dError } = await supabase
+        .from('Comment')
+        .delete()
+        .eq('id', commentId);
+
+    if (dError) throw new Error(dError.message);
+
+    revalidatePath("/");
+    if (comment.postId) {
+        revalidatePath(`/post/${comment.postId}`);
+    }
+}
+
+function mapComment(c: any) {
+    return {
+        id: c.id,
+        text: c.content,
+        author: c.author?.name || "Unknown",
+        authorId: c.authorId || c.author?.id,
+        avatar: c.author?.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${c.id}`,
+        gifUrl: c.gif_url || undefined,
+        time: new Date(c.createdAt).toLocaleDateString()
+    };
+}
+
+export async function getComments(postId: string, options?: { offset?: number; limit?: number }) {
+    const offset = options?.offset ?? 0;
+    const limit = options?.limit ?? 3;
+
     const { data: comments, error } = await supabase
         .from('Comment')
         .select(`
             id,
             content,
+            gif_url,
+            authorId,
             createdAt,
-            author:User(name, image)
+            author:User(id, name, image, email)
         `)
         .eq('postId', postId)
-        .order('createdAt', { ascending: true });
+        .order('createdAt', { ascending: true })
+        .range(offset, offset + limit);
 
     if (error) throw new Error(error.message);
 
-    return (comments || []).map((c: any) => ({
-        id: c.id,
-        text: c.content,
-        author: c.author?.name || "Unknown",
-        avatar: c.author?.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${c.id}`,
-        time: new Date(c.createdAt).toLocaleDateString()
-    }));
+    const rows = comments || [];
+    const hasMore = rows.length > limit;
+    const page = rows.slice(0, limit);
+
+    return {
+        comments: page.map(mapComment),
+        hasMore,
+    };
+}
+
+// Fetch posts authored by a given user. Returns posts in the same shape as getPosts
+export async function getPostsByUser(userId: string, options?: { offset?: number; limit?: number }) {
+    const session = await auth();
+    const currentUserId = (session?.user as any)?.id;
+    const offset = options?.offset ?? 0;
+    const limit = options?.limit ?? 8;
+
+    const { data: posts, error } = await supabase
+        .from('Post')
+        .select(POST_SELECT)
+        .eq('authorId', userId)
+        .order('createdAt', { ascending: false })
+        .range(offset, offset + limit);
+
+    if (error) {
+        console.error("[GET_POSTS_BY_USER] Error:", error);
+        throw new Error(error.message);
+    }
+
+    const rows = posts || [];
+    const hasMore = rows.length > limit;
+    const page = rows.slice(0, limit);
+
+    return {
+        posts: page.map((post: any) => mapPost(post, currentUserId)),
+        hasMore,
+    };
+}
+
+// Fetch comments authored by a given user. Returns mapped comments and includes the postId and a small post preview where possible.
+export async function getCommentsByUser(userId: string, options?: { offset?: number; limit?: number }) {
+    const offset = options?.offset ?? 0;
+    const limit = options?.limit ?? 8;
+
+    const { data: comments, error } = await supabase
+        .from('Comment')
+        .select(`
+            id,
+            content,
+            gif_url,
+            postId,
+            createdAt,
+            author:User(id, name, image, email),
+            post:Post(id, content)
+        `)
+        .eq('authorId', userId)
+        .order('createdAt', { ascending: false })
+        .range(offset, offset + limit);
+
+    if (error) {
+        console.error("[GET_COMMENTS_BY_USER] Error:", error);
+        throw new Error(error.message);
+    }
+
+    const rows = comments || [];
+    const hasMore = rows.length > limit;
+    const page = rows.slice(0, limit);
+
+    return {
+        comments: page.map((c: any) => ({
+            id: c.id,
+            text: c.content,
+            author: c.author?.name || "Unknown",
+            authorId: c.authorId || c.author?.id,
+            avatar: c.author?.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${c.id}`,
+            gifUrl: c.gif_url || undefined,
+            time: new Date(c.createdAt).toISOString(),
+            postId: c.postId,
+            postPreview: c.post?.content ? (typeof c.post.content === 'string' ? c.post.content.slice(0, 140) : '') : ''
+        })),
+        hasMore,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Hashtag search
+// ---------------------------------------------------------------------------
+
+/**
+ * Return posts whose content contains the given hashtag (case-insensitive).
+ *
+ * Strategy:
+ *   1. Use Supabase ilike to do a fast pre-filter in the DB.
+ *   2. Post-filter in JS with a word-boundary regex to avoid false matches
+ *      (e.g. #AIML must NOT match when searching for #AI).
+ */
+export async function getPostsByHashtag(
+    hashtag: string,
+    options?: { offset?: number; limit?: number }
+): Promise<{ posts: any[]; hasMore: boolean }> {
+    const session = await auth();
+    const currentUserId = (session?.user as any)?.id;
+    const offset = options?.offset ?? 0;
+    const limit = options?.limit ?? 8;
+
+    // Normalise for comparison (DB search is case-insensitive via ilike)
+    const normalised = hashtag.replace(/^#+/, "").toLowerCase();
+
+    // Word-boundary guard: #AI must not match #AIML
+    const boundary = new RegExp(
+        `(?<![a-zA-Z0-9_])#${normalised}(?![a-zA-Z0-9_])`,
+        "i"
+    );
+
+    // Fetch more rows than needed so we can filter and still know hasMore
+    const fetchLimit = (limit + 1) * 4; // generous headroom for false-positive removal
+
+    const { data: posts, error } = await supabase
+        .from("Post")
+        .select(POST_SELECT)
+        .ilike("content", `%#${normalised}%`)
+        .order("createdAt", { ascending: false })
+        .range(offset, offset + fetchLimit - 1);
+
+    if (error) {
+        console.error("[GET_POSTS_BY_HASHTAG] Error:", error);
+        throw new Error(error.message);
+    }
+
+    // Apply word-boundary filter
+    const filtered = (posts || []).filter((p: any) =>
+        boundary.test(p.content || "")
+    );
+
+    const hasMore = filtered.length > limit;
+    const page = filtered.slice(0, limit);
+
+    return {
+        posts: page.map((post: any) => mapPost(post, currentUserId)),
+        hasMore,
+    };
 }
