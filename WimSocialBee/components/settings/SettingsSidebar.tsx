@@ -30,9 +30,9 @@ export default function SettingsSidebar({
     { key: "profile", label: "Profile", description: "Personal details", icon: User },
     { key: "notifications", label: "Notifications", description: "Alerts & preferences", icon: Bell },
     { key: "appearance", label: "Appearance", description: "Theme & look", icon: BrushCleaning },
-    { key: "security", label: "Security", description: "Sign-in controls", icon: Shield, disabled: true },
-    { key: "email", label: "Email", description: "Inbox settings", icon: Mail, disabled: true },
-    { key: "privacy", label: "Privacy", description: "Data controls", icon: Lock, disabled: true },
+    { key: "security", label: "Security", description: "Sign-in controls", icon: Shield, disabled: false },
+    { key: "email", label: "Email", description: "Inbox settings", icon: Mail, disabled: false },
+    { key: "privacy", label: "Privacy", description: "Data controls", icon: Lock, disabled: false },
   ];
 
   return (
@@ -56,23 +56,21 @@ export default function SettingsSidebar({
                   onClick={() => !item.disabled && onSelect(item.key)}
                   disabled={item.disabled}
                   aria-pressed={isActive}
-                  className={`group flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left transition-all duration-200 ${
-                    isActive
-                      ? "border-primary/40 bg-primary/10 text-primary shadow-sm"
-                      : item.disabled
-                        ? "cursor-not-allowed border-transparent bg-transparent text-muted-foreground opacity-60"
-                        : "border-transparent bg-transparent text-foreground/80 hover:border-border hover:bg-muted/60 hover:text-foreground"
-                  }`}
+                  className={`group flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left transition-all duration-200 ${isActive
+                    ? "border-primary/40 bg-primary/10 text-primary shadow-sm"
+                    : item.disabled
+                      ? "cursor-not-allowed border-transparent bg-transparent text-muted-foreground opacity-60"
+                      : "border-transparent bg-transparent text-foreground/80 hover:border-border hover:bg-muted/60 hover:text-foreground"
+                    }`}
                 >
                   <span className="flex min-w-0 items-center gap-3">
                     <span
-                      className={`flex h-9 w-9 items-center justify-center rounded-lg border ${
-                        isActive
-                          ? "border-primary/30 bg-primary/10 text-primary"
-                          : item.disabled
-                            ? "border-muted bg-muted text-muted-foreground"
-                            : "border-border bg-muted/50 text-foreground"
-                      }`}
+                      className={`flex h-9 w-9 items-center justify-center rounded-lg border ${isActive
+                        ? "border-primary/30 bg-primary/10 text-primary"
+                        : item.disabled
+                          ? "border-muted bg-muted text-muted-foreground"
+                          : "border-border bg-muted/50 text-foreground"
+                        }`}
                     >
                       <Icon className="h-4 w-4" />
                     </span>

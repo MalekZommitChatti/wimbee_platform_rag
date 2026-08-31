@@ -31,7 +31,8 @@ const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
     search_visibility: true,
 };
 
-export async function getPrivacySettings(): Promise<PrivacySettings> {
+// ── Helper to resolve current user ID from session/DB ──────────────────────
+async function resolveCurrentUserId(): Promise<string> {
     const session = await auth();
     if (!session?.user?.email) throw new Error("Not authenticated");
 
@@ -41,12 +42,18 @@ export async function getPrivacySettings(): Promise<PrivacySettings> {
         .eq('email', session.user.email)
         .single();
 
-    if (!user) return DEFAULT_PRIVACY_SETTINGS;
+    if (user?.id) return user.id;
+    if ((session.user as any).id) return (session.user as any).id;
+    throw new Error("User account not found");
+}
+
+export async function getPrivacySettings(): Promise<PrivacySettings> {
+    const userId = await resolveCurrentUserId();
 
     const { data, error } = await supabase
         .from('user_privacy_settings')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .single();
 
     if (error || !data) {
@@ -68,19 +75,10 @@ export async function getPrivacySettings(): Promise<PrivacySettings> {
 }
 
 export async function updatePrivacySettings(settings: Partial<PrivacySettings>) {
-    const session = await auth();
-    if (!session?.user?.email) throw new Error("Not authenticated");
-
-    const { data: user, error: uErr } = await supabase
-        .from('User')
-        .select('id')
-        .eq('email', session.user.email)
-        .single();
-
-    if (uErr || !user) throw new Error("User not found");
+    const userId = await resolveCurrentUserId();
 
     const payload = {
-        user_id: user.id,
+        user_id: userId,
         ...settings,
         updated_at: new Date().toISOString(),
     };
@@ -118,21 +116,12 @@ const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
 };
 
 export async function getSecuritySettings(): Promise<SecuritySettings> {
-    const session = await auth();
-    if (!session?.user?.email) throw new Error("Not authenticated");
-
-    const { data: user } = await supabase
-        .from('User')
-        .select('id')
-        .eq('email', session.user.email)
-        .single();
-
-    if (!user) return DEFAULT_SECURITY_SETTINGS;
+    const userId = await resolveCurrentUserId();
 
     const { data, error } = await supabase
         .from('user_security_settings')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .single();
 
     if (error || !data) {
@@ -149,19 +138,10 @@ export async function getSecuritySettings(): Promise<SecuritySettings> {
 }
 
 export async function updateSecuritySettings(settings: Partial<SecuritySettings>) {
-    const session = await auth();
-    if (!session?.user?.email) throw new Error("Not authenticated");
-
-    const { data: user, error: uErr } = await supabase
-        .from('User')
-        .select('id')
-        .eq('email', session.user.email)
-        .single();
-
-    if (uErr || !user) throw new Error("User not found");
+    const userId = await resolveCurrentUserId();
 
     const payload = {
-        user_id: user.id,
+        user_id: userId,
         ...settings,
         updated_at: new Date().toISOString(),
     };
@@ -264,21 +244,12 @@ const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
 };
 
 export async function getEmailSettings(): Promise<EmailSettings> {
-    const session = await auth();
-    if (!session?.user?.email) throw new Error("Not authenticated");
-
-    const { data: user } = await supabase
-        .from('User')
-        .select('id')
-        .eq('email', session.user.email)
-        .single();
-
-    if (!user) return DEFAULT_EMAIL_SETTINGS;
+    const userId = await resolveCurrentUserId();
 
     const { data, error } = await supabase
         .from('user_email_settings')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .single();
 
     if (error || !data) {
@@ -302,19 +273,10 @@ export async function getEmailSettings(): Promise<EmailSettings> {
 }
 
 export async function updateEmailSettings(settings: Partial<EmailSettings>) {
-    const session = await auth();
-    if (!session?.user?.email) throw new Error("Not authenticated");
-
-    const { data: user, error: uErr } = await supabase
-        .from('User')
-        .select('id')
-        .eq('email', session.user.email)
-        .single();
-
-    if (uErr || !user) throw new Error("User not found");
+    const userId = await resolveCurrentUserId();
 
     const payload = {
-        user_id: user.id,
+        user_id: userId,
         ...settings,
         updated_at: new Date().toISOString(),
     };

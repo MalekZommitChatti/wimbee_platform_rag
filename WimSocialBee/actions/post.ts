@@ -3,7 +3,9 @@
 import { supabase } from "@/lib/supabase";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
-import { notifyAllUsers, createNotification } from "./notification";
+import { createNotification, notifyAllUsers } from "./notification";
+import { runModerationAndPersist } from "@/lib/moderation/engine";
+import { PostType } from "@/types/types";
 
 function mapPost(post: any, currentUserId?: string) {
     const postGroups = Array.isArray(post.post_groups)
@@ -330,11 +332,23 @@ export async function createPost(
         })
     ).catch((err) => console.error("[CREATE_POST_NOTIFY_ERROR]", err));
 
-    // Notify mentioned users (excluding author, deduplicated)
+    // Notify mentioned users (excluding author, deduplicated, respecting privacy settings)
     const mentionedIds = extractMentionedUserIds(content);
     for (const mentionedId of mentionedIds) {
         if (mentionedId !== userId) {
             try {
+                // Check if mentioned user allows mentions
+                const { data: priv } = await supabase
+                    .from('user_privacy_settings')
+                    .select('who_can_mention')
+                    .eq('user_id', mentionedId)
+                    .single();
+
+                if (priv?.who_can_mention === 'none') {
+                    console.log(`[CREATE_POST_MENTION_SKIPPED] user ${mentionedId} has who_can_mention='none'`);
+                    continue;
+                }
+
                 await createNotification(
                     mentionedId,
                     "mention",
@@ -351,6 +365,23 @@ export async function createPost(
                 console.error("[CREATE_POST_MENTION_ERROR]", mErr, "for user", mentionedId);
             }
         }
+    }
+
+    // Execute content moderation and record flags if any
+    try {
+        await runModerationAndPersist({
+            contentType: 'post',
+            contentId: post.id,
+            authorId: userId,
+            text: content,
+            metadata: {
+                postType,
+                pollOptions: pollOptionTexts,
+                audience
+            }
+        });
+    } catch (modErr) {
+        console.error("[MODERATION_PERSIST_ERROR in createPost]", modErr);
     }
 
     revalidatePath("/");
@@ -439,6 +470,21 @@ export async function updatePost(id: string, content: string) {
                 console.error("[UPDATE_POST_MENTION_ERROR]", mErr, "for user", mentionedId);
             }
         }
+    }
+
+    // Execute content moderation on updated content
+    try {
+        await runModerationAndPersist({
+            contentType: 'post',
+            contentId: id,
+            authorId,
+            text: content,
+            metadata: {
+                postType: (post as any)?.post_type
+            }
+        });
+    } catch (modErr) {
+        console.error("[MODERATION_PERSIST_ERROR in updatePost]", modErr);
     }
 
     revalidatePath("/");
@@ -554,11 +600,23 @@ export async function addComment(postId: string, content: string, gifUrl?: strin
         );
     }
 
-    // Notify mentioned users in the comment (excluding commenter, deduplicated)
+    // Notify mentioned users in the comment (excluding commenter, deduplicated, respecting privacy settings)
     const mentionedIds = extractMentionedUserIds(content);
     for (const mentionedId of mentionedIds) {
         if (mentionedId !== userId) {
             try {
+                // Check if mentioned user allows mentions
+                const { data: priv } = await supabase
+                    .from('user_privacy_settings')
+                    .select('who_can_mention')
+                    .eq('user_id', mentionedId)
+                    .single();
+
+                if (priv?.who_can_mention === 'none') {
+                    console.log(`[ADD_COMMENT_MENTION_SKIPPED] user ${mentionedId} has who_can_mention='none'`);
+                    continue;
+                }
+
                 await createNotification(
                     mentionedId,
                     "mention",
@@ -575,6 +633,21 @@ export async function addComment(postId: string, content: string, gifUrl?: strin
                 console.error("[ADD_COMMENT_MENTION_ERROR]", mErr, "for user", mentionedId);
             }
         }
+    }
+
+    // Execute content moderation on comment
+    try {
+        await runModerationAndPersist({
+            contentType: 'comment',
+            contentId: data.id,
+            authorId: userId,
+            text: content,
+            metadata: {
+                postId
+            }
+        });
+    } catch (modErr) {
+        console.error("[MODERATION_PERSIST_ERROR in addComment]", modErr);
     }
 
     revalidatePath("/");

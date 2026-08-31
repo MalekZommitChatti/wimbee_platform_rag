@@ -1,12 +1,32 @@
-export default function RequestsPage() {
-    return (
-        <div className="space-y-6">
-            <div className="flex items-center justify-between">
-                <h1 className="text-3xl font-bold tracking-tight">Request Desk</h1>
-            </div>
-            <div className="rounded-xl border bg-card text-card-foreground shadow p-6">
-                <p className="text-muted-foreground">This module is under development.</p>
-            </div>
-        </div>
-    );
+import React from "react";
+import { auth } from "@/auth";
+import { redirect } from "next/navigation";
+import { getUserRequests, checkUserRequestAdminAccess } from "@/actions/request";
+import RequestDeskView from "@/components/requests/RequestDeskView";
+
+export const dynamic = "force-dynamic";
+
+export default async function RequestsPage() {
+  const session = await auth();
+
+  if (!session?.user?.email) {
+    redirect("/login");
+  }
+
+  const [userRequests, isAdminOrTopManagement] = await Promise.all([
+    getUserRequests(),
+    checkUserRequestAdminAccess(),
+  ]);
+
+  return (
+    <RequestDeskView
+      initialUserRequests={userRequests}
+      isAdminOrTopManagement={isAdminOrTopManagement}
+      currentUser={{
+        name: session.user.name || undefined,
+        email: session.user.email || undefined,
+        image: session.user.image || undefined,
+      }}
+    />
+  );
 }

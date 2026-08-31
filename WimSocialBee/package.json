@@ -10,11 +10,13 @@
   },
   "dependencies": {
     "@auth/supabase-adapter": "^1.11.1",
+    "@google/genai": "^2.19.0",
     "@google/generative-ai": "^0.24.1",
     "@libsql/client": "^0.15.15",
     "@prisma/adapter-libsql": "^7.1.0",
     "@supabase/supabase-js": "^2.99.1",
     "date-fns": "^4.4.0",
+    "dotenv": "^17.4.2",
     "emoji-picker-react": "^4.19.1",
     "firebase": "^12.18.0",
     "firebase-admin": "^14.3.0",

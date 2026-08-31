@@ -83,44 +83,78 @@ export async function getFeaturesForCategory(category: string) {
 /** Returns the CategoryAccess row for the currently logged-in user's category. */
 export async function getAccessForCurrentUser() {
     const session = await auth();
-    if (!session?.user) return null;
+    if (!session?.user?.email) return null;
 
-    const role = (session.user as any).role as string;
+    let role = (session.user as any).role as string;
+    let category = (session.user as any).category as string;
+
+    if (!role || !category) {
+        const { data: dbUser } = await supabase
+            .from('User')
+            .select('role, category')
+            .eq('email', session.user.email)
+            .single();
+        if (dbUser) {
+            role = dbUser.role;
+            category = dbUser.category || "Public";
+        }
+    }
+
     // Admins have unrestricted access — return a sentinel
-    if (role === "admin") return { _admin: true } as any;
+    if ((role || "").toLowerCase() === "admin" || session.user.email.toLowerCase() === "admin@wimbee.com") return { _admin: true } as any;
 
-    const category = (session.user as any).category || "Public";
+    category = category || "Public";
     return await getFeaturesForCategory(category);
 }
 
 /**
  * Check access for a given permission key. Keys follow two patterns:
  *  - Normal sidebar sections: e.g. 'tools', 'management'
- *  - Admin page keys: prefixed with 'admin.', e.g. 'admin.users', 'admin.roles'
+ *  - Admin page keys: prefixed with 'admin.', e.g. 'admin.users', 'admin.roles', 'admin.moderation'
  *
  * Returns true if the current user is allowed for that key.
  */
 export async function hasAccessForKey(key: string) {
     const session = await auth();
-    if (!session?.user) return false;
+    if (!session?.user?.email) return false;
 
-    const role = (session.user as any).role as string;
+    let role = (session.user as any).role as string;
+    let category = (session.user as any).category as string;
+
+    if (!role || !category) {
+        const { data: dbUser } = await supabase
+            .from('User')
+            .select('role, category')
+            .eq('email', session.user.email)
+            .single();
+        if (dbUser) {
+            role = dbUser.role;
+            category = dbUser.category || "Public";
+        }
+    }
+
     // Admin bypass: full access
-    if (role === "admin") return true;
+    if ((role || "").toLowerCase() === "admin" || session.user.email.toLowerCase() === "admin@wimbee.com") return true;
 
-    const category = (session.user as any).category || "Public";
+    category = category || "Public";
     const features = await getFeaturesForCategory(category);
     if (!features) return false;
 
     // Admin pages: check allowed_admin_pages
     if (key.startsWith('admin.')) {
-        const allowedAdmin: string[] = features.allowed_admin_pages || [];
+        let allowedAdmin = features.allowed_admin_pages || [];
+        if (typeof allowedAdmin === 'string') {
+            try { allowedAdmin = JSON.parse(allowedAdmin); } catch { allowedAdmin = []; }
+        }
         if (!Array.isArray(allowedAdmin) || allowedAdmin.length === 0) return false; // default: admin pages not visible unless explicitly granted
         return allowedAdmin.includes(key);
     }
 
     // Normal sections: allowed_subcategories semantics (empty => visible)
-    const allowedSubs: string[] = features.allowed_subcategories || [];
+    let allowedSubs = features.allowed_subcategories || [];
+    if (typeof allowedSubs === 'string') {
+        try { allowedSubs = JSON.parse(allowedSubs); } catch { allowedSubs = []; }
+    }
     if (!Array.isArray(allowedSubs) || allowedSubs.length === 0) return true;
     return allowedSubs.includes(key);
 }

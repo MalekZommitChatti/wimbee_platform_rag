@@ -1,14 +1,41 @@
 import React from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { announcementService } from "@/services/AnnouncementService";
-import AnnouncementCard from "@/components/announcements/AnnouncementCard";
+import type { Metadata } from "next";
+import { auth } from "@/auth";
+import { getAnnouncementById } from "@/actions/announcement";
+import AnnouncementDetailView from "@/components/announcements/AnnouncementDetailView";
 
 type PageProps = {
   params: Promise<{
     id: string;
   }>;
 };
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { id } = await params;
+  if (!id) return { title: "Announcement | Wimbee Together" };
+
+  const announcement = await getAnnouncementById(id);
+  if (!announcement) {
+    return {
+      title: "Announcement Not Found | Wimbee Together",
+    };
+  }
+
+  const snippet = announcement.content
+    ? announcement.content.replace(/<[^>]*>?/gm, "").slice(0, 160)
+    : "Company announcement";
+
+  return {
+    title: `${announcement.title} | Announcements | Wimbee Together`,
+    description: snippet,
+    openGraph: {
+      title: announcement.title,
+      description: snippet,
+      type: "article",
+    },
+  };
+}
 
 export default async function AnnouncementDetailPage({ params }: PageProps) {
   const { id } = await params;
@@ -17,39 +44,21 @@ export default async function AnnouncementDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const announcement = await announcementService.getById(id);
+  const [announcement, session] = await Promise.all([
+    getAnnouncementById(id),
+    auth(),
+  ]);
 
   if (!announcement) {
     notFound();
   }
 
+  const userRole = (session?.user as any)?.role as string | undefined;
+
   return (
-    <div className="mx-auto max-w-3xl px-6 py-12">
-      <Link
-        href="/announcements"
-        className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <svg aria-hidden viewBox="0 0 20 20" fill="none" className="h-4 w-4">
-          <path
-            d="M12.5 15 7.5 10l5-5"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-        All announcements
-      </Link>
-
-      <AnnouncementCard announcement={announcement} />
-
-      <article className="prose prose-neutral mt-6 max-w-none rounded-xl border bg-card p-6 dark:prose-invert sm:p-8">
-        <div
-          dangerouslySetInnerHTML={{
-            __html: announcement.content,
-          }}
-        />
-      </article>
-    </div>
+    <AnnouncementDetailView
+      announcement={announcement}
+      currentUserRole={userRole}
+    />
   );
 }

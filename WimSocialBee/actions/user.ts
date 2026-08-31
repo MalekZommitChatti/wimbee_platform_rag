@@ -5,38 +5,103 @@ import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 
 export async function getUsers() {
+    const session = await auth();
+    const currentEmail = session?.user?.email;
+
+    // Check if current user is admin
+    let isAdmin = false;
+    let currentUserId: string | null = null;
+    if (currentEmail) {
+        const { data: curUser } = await supabase
+            .from('User')
+            .select('id, role')
+            .eq('email', currentEmail)
+            .single();
+        if (curUser) {
+            isAdmin = (curUser.role || "").toLowerCase() === 'admin';
+            currentUserId = curUser.id;
+        }
+    }
+
     const { data: users, error } = await supabase
         .from('User')
-        .select('*')
+        .select(`
+            *,
+            privacy:user_privacy_settings(*)
+        `)
         .order('createdAt', { ascending: false });
 
     if (error) throw new Error(error.message);
 
-    return (users || []).map(user => ({
-        id: user.id,
-        email: user.email || "",
-        name: user.name || "",
-        role: user.role as "admin" | "user",
-        category: (user.category as string) || "Public",
-        jobTitle: user.jobTitle || "",
-        avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
-        createdAt: new Date(user.createdAt).toISOString()
-    }));
+    return (users || [])
+        .filter(user => {
+            // Admins see everyone; users see themselves; otherwise respect search_visibility
+            if (isAdmin || user.id === currentUserId) return true;
+            const priv = Array.isArray(user.privacy) ? user.privacy[0] : user.privacy;
+            if (priv && priv.search_visibility === false) return false;
+            return true;
+        })
+        .map(user => {
+            const priv = Array.isArray(user.privacy) ? user.privacy[0] : user.privacy;
+            const isSelfOrAdmin = isAdmin || user.id === currentUserId;
+            const emailHidden = !isSelfOrAdmin && priv?.email_visibility === 'none';
+
+            return {
+                id: user.id,
+                email: emailHidden ? "" : (user.email || ""),
+                name: user.name || "",
+                role: user.role as "admin" | "user",
+                category: (user.category as string) || "Public",
+                jobTitle: user.jobTitle || "",
+                avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
+                createdAt: new Date(user.createdAt).toISOString()
+            };
+        });
 }
 
 export async function getUserById(id: string) {
+    const session = await auth();
+    const currentEmail = session?.user?.email;
+
+    let isAdmin = false;
+    let currentUserId: string | null = null;
+    if (currentEmail) {
+        const { data: curUser } = await supabase
+            .from('User')
+            .select('id, role')
+            .eq('email', currentEmail)
+            .single();
+        if (curUser) {
+            isAdmin = (curUser.role || "").toLowerCase() === 'admin';
+            currentUserId = curUser.id;
+        }
+    }
+
     const { data: user, error } = await supabase
         .from('User')
-        .select('*')
+        .select(`
+            *,
+            privacy:user_privacy_settings(*)
+        `)
         .eq('id', id)
         .single();
 
     if (error && error.code !== 'PGRST116') throw new Error(error.message); // PGRST116 is not found
     if (!user) return null;
 
+    const priv = Array.isArray(user.privacy) ? user.privacy[0] : user.privacy;
+    const isSelfOrAdmin = isAdmin || user.id === currentUserId;
+
+    // Check profile visibility
+    if (!isSelfOrAdmin && priv?.profile_visibility === 'none') {
+        return null; // Profile is completely hidden by owner's privacy setting
+    }
+
+    const emailHidden = !isSelfOrAdmin && priv?.email_visibility === 'none';
+
     return {
         id: user.id,
-        email: user.email || "",
+        email: emailHidden ? "" : (user.email || ""),
         name: user.name || "",
         role: user.role as "admin" | "user",
         category: (user.category as string) || "Public",
@@ -47,18 +112,47 @@ export async function getUserById(id: string) {
 }
 
 export async function getUserByEmail(email: string) {
+    const session = await auth();
+    const currentEmail = session?.user?.email;
+
+    let isAdmin = false;
+    let currentUserId: string | null = null;
+    if (currentEmail) {
+        const { data: curUser } = await supabase
+            .from('User')
+            .select('id, role')
+            .eq('email', currentEmail)
+            .single();
+        if (curUser) {
+            isAdmin = (curUser.role || "").toLowerCase() === 'admin';
+            currentUserId = curUser.id;
+        }
+    }
+
     const { data: user, error } = await supabase
         .from('User')
-        .select('*')
+        .select(`
+            *,
+            privacy:user_privacy_settings(*)
+        `)
         .eq('email', email)
         .single();
 
     if (error && error.code !== 'PGRST116') throw new Error(error.message);
     if (!user) return null;
 
+    const priv = Array.isArray(user.privacy) ? user.privacy[0] : user.privacy;
+    const isSelfOrAdmin = isAdmin || user.id === currentUserId;
+
+    if (!isSelfOrAdmin && priv?.profile_visibility === 'none') {
+        return null;
+    }
+
+    const emailHidden = !isSelfOrAdmin && priv?.email_visibility === 'none';
+
     return {
         id: user.id,
-        email: user.email || "",
+        email: emailHidden ? "" : (user.email || ""),
         name: user.name || "",
         role: user.role as "admin" | "user",
         category: (user.category as string) || "Public",
@@ -392,7 +486,10 @@ export async function searchUsersForMention(query: string, limit = 8) {
     try {
         let q = supabase
             .from('User')
-            .select('id, name, email, image, role, category, jobTitle');
+            .select(`
+                id, name, email, image, role, category, jobTitle,
+                privacy:user_privacy_settings(who_can_mention, search_visibility, email_visibility)
+            `);
 
         const trimmed = (query || "").trim();
         if (trimmed) {
@@ -402,22 +499,35 @@ export async function searchUsersForMention(query: string, limit = 8) {
 
         const { data: users, error } = await q
             .order('name', { ascending: true })
-            .limit(limit);
+            .limit(limit * 2); // Fetch extra to account for privacy filtering
 
         if (error) {
             console.error('[SEARCH_USERS_FOR_MENTION_ERROR]', error);
             return [];
         }
 
-        return (users || []).map(u => ({
-            id: u.id,
-            name: u.name || "",
-            email: u.email || "",
-            avatar: u.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.email || u.id}`,
-            jobTitle: u.jobTitle || "",
-            role: u.role || "user",
-            category: (u.category as string) || "Public"
-        }));
+        return (users || [])
+            .filter(u => {
+                const priv = Array.isArray(u.privacy) ? u.privacy[0] : u.privacy;
+                // Exclude users who disabled mentions or search visibility
+                if (priv?.who_can_mention === 'none') return false;
+                if (priv?.search_visibility === false) return false;
+                return true;
+            })
+            .slice(0, limit)
+            .map(u => {
+                const priv = Array.isArray(u.privacy) ? u.privacy[0] : u.privacy;
+                const emailHidden = priv?.email_visibility === 'none';
+                return {
+                    id: u.id,
+                    name: u.name || "",
+                    email: emailHidden ? "" : (u.email || ""),
+                    avatar: u.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${u.email || u.id}`,
+                    jobTitle: u.jobTitle || "",
+                    role: u.role || "user",
+                    category: (u.category as string) || "Public"
+                };
+            });
     } catch (err) {
         console.error('[SEARCH_USERS_FOR_MENTION_CATCH]', err);
         return [];

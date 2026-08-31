@@ -93,3 +93,36 @@ export interface PushSubscriptionRecord {
     updated_at?: string;
 }
 
+export type RequestType = "technical" | "report" | "suggestion" | "feedback" | "security" | "other";
+export type RequestPriority = "low" | "medium" | "high" | "urgent";
+export type RequestStatus = "pending" | "in_progress" | "resolved" | "rejected" | "closed";
+
+export interface UserRequest {
+    id: string;
+    user_id?: string | null;
+    is_anonymous: boolean;
+    subject: string;
+    description: string;
+    request_type: RequestType;
+    priority: RequestPriority;
+    status: RequestStatus;
+    admin_response?: string | null;
+    responded_by?: string | null;
+    responded_at?: string | null;
+    created_at: string;
+    updated_at?: string;
+    user?: {
+        id: string;
+        name: string;
+        email: string;
+        image?: string;
+        jobTitle?: string;
+        category?: string;
+    } | null;
+    responder?: {
+        id: string;
+        name: string;
+        email?: string;
+    } | null;
+}
+

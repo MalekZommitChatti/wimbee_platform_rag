@@ -3,6 +3,7 @@
 import { supabase } from "@/lib/supabase";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
+import { runModerationAndPersist } from "@/lib/moderation/engine";
 
 export type AnnouncementPriority =
   | "normal"
@@ -14,6 +15,13 @@ export type Announcement = {
   title: string;
   content: string;
   author_id: string;
+  author?: {
+    id?: string;
+    name?: string;
+    image?: string;
+    jobTitle?: string;
+    email?: string;
+  };
   is_published: boolean;
   published_at: string;
   created_at: string;
@@ -340,7 +348,20 @@ export async function getAnnouncementById(
     return null;
   }
 
-  return mapAnnouncement(data);
+  const mapped = mapAnnouncement(data);
+
+  if (mapped.author_id) {
+    const { data: authorData } = await supabase
+      .from("User")
+      .select("id, name, image, jobTitle, email")
+      .eq("id", mapped.author_id)
+      .single();
+    if (authorData) {
+      mapped.author = authorData;
+    }
+  }
+
+  return mapped;
 }
 
 /* =========================================================
@@ -430,6 +451,24 @@ export async function createAnnouncement(
       group_id: gId,
     }));
     await supabase.from("announcement_groups").insert(rows);
+  }
+
+  // Execute content moderation and record flags if any
+  if (ann) {
+    try {
+      await runModerationAndPersist({
+        contentType: "announcement",
+        contentId: ann.id,
+        authorId: user.id,
+        text: content,
+        metadata: {
+          title,
+          priority,
+        },
+      });
+    } catch (modErr) {
+      console.error("[MODERATION_PERSIST_ERROR in createAnnouncement]", modErr);
+    }
   }
 
   revalidatePath(
@@ -541,6 +580,22 @@ export async function updateAnnouncement(
     }
   } else {
     await supabase.from("announcement_groups").delete().eq("announcement_id", id);
+  }
+
+  // Execute content moderation on updated announcement
+  try {
+    await runModerationAndPersist({
+      contentType: "announcement",
+      contentId: id,
+      authorId: user.id,
+      text: content,
+      metadata: {
+        title,
+        priority,
+      },
+    });
+  } catch (modErr) {
+    console.error("[MODERATION_PERSIST_ERROR in updateAnnouncement]", modErr);
   }
 
   revalidatePath(

@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { Home, Users, Bot, Settings, LogOut, UserCog, ShieldAlert, Lightbulb, MessageCircleQuestion, X, FileText, Calendar, Clock, Heart, Briefcase, FlaskConical, Star, Mail, ChevronDown, ChevronUp, MessageSquare, Megaphone } from "lucide-react";
+import { Home, Users, Bot, Settings, LogOut, UserCog, ShieldAlert, Lightbulb, MessageCircleQuestion, X, FileText, Calendar, Clock, Heart, Briefcase, FlaskConical, Star, Mail, ChevronDown, ChevronUp, MessageSquare, Megaphone, Inbox } from "lucide-react";
 import Image from "next/image";
 
 const mainNavigation = [
@@ -12,6 +12,7 @@ const mainNavigation = [
   { name: "My Network", href: "/network", icon: Users },
   { name: "Announcements", href: "/announcements", icon: Megaphone },
   { name: "Messages", href: "/messages", icon: MessageSquare },
+  { name: "Request Desk", href: "/requests", icon: Inbox },
   { name: "Settings", href: "/settings", icon: Settings },
 ];
 
@@ -48,6 +49,8 @@ const adminNavigation = [
   { name: "Role Management", href: "/admin/roles", icon: ShieldAlert, key: 'admin.roles' },
   { name: "Groups Management", href: "/admin/groups", icon: Users, key: 'admin.groups' },
   { name: "Announcements", href: "/admin/announcements", icon: Megaphone, key: 'admin.announcements' },
+  { name: "AI Moderation", href: "/admin/moderation", icon: ShieldAlert, key: 'admin.moderation' },
+  { name: "User Requests", href: "/admin/requests", icon: Inbox, key: 'admin.requests' },
 ];
 
 interface SidebarProps {

@@ -7,11 +7,18 @@ import { sendEmail } from "@/lib/email";
 import { messaging } from "@/lib/firebase/admin";
 
 // ---------------------------------------------------------------------------
-// Email helper (unchanged)
+// Email helper with Master + Granular user_email_settings enforcement
 // ---------------------------------------------------------------------------
 
-async function sendEmailToUserIfEnabled(userId: string, subject: string, text: string, html?: string) {
+async function sendEmailToUserIfEnabled(
+    userId: string,
+    subject: string,
+    text: string,
+    html?: string,
+    type?: string
+) {
     try {
+        // 1. Check Master toggle on User table
         const { data: user, error } = await supabase
             .from('User')
             .select('email, emailNotifications')
@@ -27,14 +34,68 @@ async function sendEmailToUserIfEnabled(userId: string, subject: string, text: s
             return;
         }
 
-        const enabled = typeof (user as any).emailNotifications === 'boolean' ? (user as any).emailNotifications : true;
-        if (!enabled) {
-            console.log('[EMAIL_TO_USER_SKIPPED] notifications disabled for', userId);
+        const masterEnabled = typeof (user as any).emailNotifications === 'boolean' ? (user as any).emailNotifications : true;
+        if (!masterEnabled) {
+            console.log('[EMAIL_TO_USER_SKIPPED] Master emailNotifications disabled for', userId);
             return;
         }
 
+        // 2. Check Granular Email Preferences on user_email_settings table
+        if (type) {
+            const { data: emailSettings } = await supabase
+                .from('user_email_settings')
+                .select('*')
+                .eq('user_id', userId)
+                .single();
+
+            if (emailSettings) {
+                let isTypeEnabled = true;
+                switch (type) {
+                    case 'comment':
+                        isTypeEnabled = emailSettings.notify_comments ?? true;
+                        break;
+                    case 'reply':
+                        isTypeEnabled = emailSettings.notify_replies ?? true;
+                        break;
+                    case 'like':
+                        isTypeEnabled = emailSettings.notify_likes ?? true;
+                        break;
+                    case 'mention':
+                        isTypeEnabled = emailSettings.notify_mentions ?? true;
+                        break;
+                    case 'connection_request':
+                    case 'connect':
+                        isTypeEnabled = emailSettings.notify_connection_requests ?? true;
+                        break;
+                    case 'connection_accepted':
+                        isTypeEnabled = emailSettings.notify_connection_accepted ?? true;
+                        break;
+                    case 'announcement':
+                        isTypeEnabled = emailSettings.notify_announcements ?? true;
+                        break;
+                    case 'prompt':
+                        isTypeEnabled = emailSettings.notify_prompts ?? true;
+                        break;
+                    case 'tool':
+                        isTypeEnabled = emailSettings.notify_ai_tools ?? true;
+                        break;
+                    case 'security_alert':
+                        isTypeEnabled = emailSettings.notify_security_alerts ?? true;
+                        break;
+                    case 'new_login':
+                        isTypeEnabled = emailSettings.notify_new_login ?? true;
+                        break;
+                }
+
+                if (!isTypeEnabled) {
+                    console.log(`[EMAIL_TO_USER_SKIPPED] notify_${type} is disabled in user_email_settings for userId:`, userId);
+                    return;
+                }
+            }
+        }
+
         await sendEmail({ to: user.email, subject, text, html });
-        console.log('[EMAIL_TO_USER_SENT]', userId, subject);
+        console.log('[EMAIL_TO_USER_SENT]', userId, subject, `type: ${type || 'generic'}`);
     } catch (err) {
         console.error('[EMAIL_TO_USER_ERROR]', err);
     }
@@ -370,15 +431,22 @@ async function maybeSendFCMPush(
             return;
         }
 
-        // Fetch recipient role/category from DB (server-side, not from browser)
+        // Fetch recipient role/category/pushNotifications from DB (server-side, not from browser)
         const { data: recipient, error: recipErr } = await supabase
             .from('User')
-            .select('role, category')
+            .select('role, category, pushNotifications')
             .eq('id', recipientId)
             .single();
 
         if (recipErr || !recipient) {
             console.error(`[MAYBE_SEND_FCM_PUSH] Could not find recipient in DB for id="${recipientId}":`, recipErr);
+            return;
+        }
+
+        // Enforce Push Notification Preference
+        const pushEnabled = typeof (recipient as any).pushNotifications === 'boolean' ? (recipient as any).pushNotifications : true;
+        if (!pushEnabled) {
+            console.log(`[MAYBE_SEND_FCM_PUSH] Push notifications disabled in user profile for recipientId="${recipientId}"`);
             return;
         }
 
@@ -616,11 +684,25 @@ export async function createNotification(userId: string, type: string, content: 
 
     // Attempt to also send an email for certain notification types (non-blocking)
     try {
-        if (type === 'comment' || type === 'like' || type === 'tool' || type === 'post' || type === 'mention') {
+        if (
+            type === 'comment' ||
+            type === 'reply' ||
+            type === 'like' ||
+            type === 'tool' ||
+            type === 'post' ||
+            type === 'mention' ||
+            type === 'announcement' ||
+            type === 'prompt' ||
+            type === 'security_alert' ||
+            type === 'new_login' ||
+            type === 'connection_request' ||
+            type === 'connect' ||
+            type === 'connection_accepted'
+        ) {
             // Build a simple subject and text from parsed content when available
             const subject = parsedContent?.message ? parsedContent.message : `New ${type} notification`;
-            const text = parsedContent?.message || parsedContent?.preview || typeof content === 'string' ? content : '';
-            await sendEmailToUserIfEnabled(userId, subject, text as string);
+            const text = parsedContent?.message || parsedContent?.preview || (typeof content === 'string' ? content : '');
+            await sendEmailToUserIfEnabled(userId, subject, text as string, undefined, type);
         }
     } catch (emailErr) {
         // Log and continue - email failure should not interrupt user flow
@@ -712,7 +794,7 @@ export async function notifyAllUsers(type: "post" | "tool" | "prompt", content: 
         // For broad notifications (post/prompt), emailing all users may be heavy; skip automatic emailing here.
         // Use more specific flows (createTool / createPost / addComment) to send targeted emails where appropriate.
 
-        revalidatePath("/");
+        //revalidatePath("/");
     } catch (error) {
         console.error("[NOTIFY_ALL_USERS_CATCH]", error);
     }

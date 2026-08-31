@@ -52,26 +52,71 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, []); // stable — no deps because we read email from ref
 
     useEffect(() => {
+        if (status === "loading") return;
+
         if (status === "authenticated" && session?.user?.email) {
+            const email = session.user.email;
             const sessionUser = session.user as any;
-            // Set directly from verified session payload for instantaneous availability
-            setLocalUser({
-                id: sessionUser.id || sessionUser.email || "user-id",
-                email: sessionUser.email || "",
+            const fallbackRole = ((sessionUser.role || "").toLowerCase() === "admin" || email.toLowerCase() === "admin@wimbee.com") ? "admin" : "user";
+            
+            // Set initial state immediately to avoid layout flicker
+            setLocalUser(prev => prev || {
+                id: sessionUser.id || email,
+                email: email,
                 name: sessionUser.name || "",
-                role: sessionUser.role === "admin" ? "admin" : "user",
-                category: sessionUser.category || "Public",
+                role: fallbackRole,
+                category: sessionUser.category || (email.toLowerCase() === "admin@wimbee.com" ? "Management" : "Public"),
                 jobTitle: sessionUser.jobTitle || "Team Member",
-                avatar: sessionUser.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${sessionUser.email}`,
+                avatar: sessionUser.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${email}`,
+            });
+
+            // Fetch authoritative record from DB
+            getUserByEmail(email).then((dbUser) => {
+                if (dbUser) {
+                    setLocalUser(dbUser);
+                }
+            }).catch((err) => {
+                console.error("[AuthContext] Error fetching DB user:", err);
             });
         } else if (status === "unauthenticated") {
             setLocalUser(null);
         }
     }, [status, session?.user?.email]);
 
-    const isAdmin = useCallback(() => localUser?.role === "admin", [localUser]);
+    // Synchronously derive currentUser from session while DB lookup is underway to prevent hydration flashes or premature redirects
+    const currentUser = useMemo(() => {
+        if (localUser) return localUser;
+        if (status === "authenticated" && session?.user?.email) {
+            const email = session.user.email;
+            const sessionUser = session.user as any;
+            const fallbackRole = ((sessionUser.role || "").toLowerCase() === "admin" || email.toLowerCase() === "admin@wimbee.com") ? "admin" : "user";
+            return {
+                id: sessionUser.id || email,
+                email: email,
+                name: sessionUser.name || "",
+                role: fallbackRole,
+                category: sessionUser.category || (email.toLowerCase() === "admin@wimbee.com" ? "Management" : "Public"),
+                jobTitle: sessionUser.jobTitle || "Team Member",
+                avatar: sessionUser.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${email}`,
+            } as User;
+        }
+        return null;
+    }, [localUser, status, session]);
 
-    const isAuthenticated = useCallback(() => !!localUser, [localUser]);
+    const isAdmin = useCallback(() => {
+        if (currentUser) {
+            return (currentUser.role || "").toLowerCase() === "admin" || currentUser.email?.toLowerCase() === "admin@wimbee.com";
+        }
+        if (session?.user) {
+            const su = session.user as any;
+            return (su.role || "").toLowerCase() === "admin" || su.email?.toLowerCase() === "admin@wimbee.com";
+        }
+        return false;
+    }, [currentUser, session]);
+
+    const isAuthenticated = useCallback(() => {
+        return status === "authenticated" && (!!currentUser || !!session?.user?.email);
+    }, [status, currentUser, session]);
 
     const logout = useCallback(() => {
         signOut({ callbackUrl: "/login" });
@@ -82,14 +127,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, []);
 
     const value = useMemo(() => ({
-        currentUser: localUser,
+        currentUser,
         status: status as "loading" | "authenticated" | "unauthenticated",
         isAdmin,
         isAuthenticated,
         logout,
         updateProfile,
         refreshUser,
-    }), [localUser, status, isAdmin, isAuthenticated, logout, updateProfile, refreshUser]);
+    }), [currentUser, status, isAdmin, isAuthenticated, logout, updateProfile, refreshUser]);
 
     return (
         <AuthContext.Provider value={value}>

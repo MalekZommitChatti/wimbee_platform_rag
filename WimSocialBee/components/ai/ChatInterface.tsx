@@ -34,7 +34,7 @@ import {
     Folder,
     X,
 } from "lucide-react";
-import { useSession } from "next-auth/react";
+import { useAuth } from "@/contexts/AuthContext";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { getChatHistory, getChatSessions, createChatSession, deleteChatSession, saveChatMessage } from "@/actions/chat";
@@ -77,7 +77,7 @@ function readActiveSession(): string | null | "__new__" {
 }
 
 export function ChatInterface() {
-    const { data: session } = useSession();
+    const { currentUser } = useAuth();
     const [messages, setMessages] = useState<any[]>([]);
     const [input, setInput] = useState("");
     const [isLoading, setIsLoading] = useState(false);
@@ -97,7 +97,7 @@ export function ChatInterface() {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const abortControllerRef = useRef<AbortController | null>(null);
 
-    const userName = session?.user?.name?.split(" ")[0] || "";
+    const userName = currentUser?.name?.split(" ")[0] || "";
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
