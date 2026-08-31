@@ -1,19 +1,19 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { 
-    Shield, 
-    KeyRound, 
-    Lock, 
-    Smartphone, 
-    AlertTriangle, 
-    Bell, 
-    CheckCircle2, 
-    Loader2, 
-    Laptop, 
-    Clock, 
-    Eye, 
-    EyeOff 
+import {
+    Shield,
+    KeyRound,
+    Lock,
+    Smartphone,
+    AlertTriangle,
+    Bell,
+    CheckCircle2,
+    Loader2,
+    Laptop,
+    Clock,
+    Eye,
+    EyeOff
 } from "lucide-react";
 import { getSecuritySettings, updateSecuritySettings, changeUserPassword, SecuritySettings as SecuritySettingsType } from "@/actions/settings";
 import { FeedbackMessage } from "@/components/ui/Feedback";
@@ -117,9 +117,8 @@ export default function SecuritySettings() {
         <div className="space-y-8 max-w-3xl">
             {feedback && (
                 <FeedbackMessage
-                    type={feedback.type}
                     message={feedback.message}
-                    onClose={() => setFeedback(null)}
+                    onDismiss={() => setFeedback(null)}
                 />
             )}
 
@@ -138,9 +137,8 @@ export default function SecuritySettings() {
                 <div className="rounded-2xl border border-border bg-card p-5 space-y-4 shadow-2xs">
                     {passwordFeedback && (
                         <FeedbackMessage
-                            type={passwordFeedback.type}
                             message={passwordFeedback.message}
-                            onClose={() => setPasswordFeedback(null)}
+                            onDismiss={() => setPasswordFeedback(null)}
                         />
                     )}
 
@@ -262,11 +260,10 @@ export default function SecuritySettings() {
                     <button
                         type="button"
                         onClick={() => handleToggleAlert("two_factor_enabled", !settings?.two_factor_enabled)}
-                        className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 ${
-                            settings?.two_factor_enabled 
-                                ? "bg-secondary text-foreground hover:bg-secondary/80 border border-border" 
-                                : "bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs"
-                        }`}
+                        className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 ${settings?.two_factor_enabled
+                            ? "bg-secondary text-foreground hover:bg-secondary/80 border border-border"
+                            : "bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs"
+                            }`}
                     >
                         {settings?.two_factor_enabled ? "Disable 2FA" : "Enable 2FA"}
                     </button>

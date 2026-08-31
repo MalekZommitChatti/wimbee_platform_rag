@@ -32,6 +32,9 @@ import { HashtagText } from "@/components/hashtags/HashtagText";
 import { MentionInput, serializeMentions, type Mention } from "@/components/mentions/MentionInput";
 import { GifPicker } from "@/components/ui/GifPicker";
 import { EmojiPicker } from "@/components/ui/EmojiPicker";
+import { PollWidget } from "@/components/feed/PollWidget";
+import { getPostTypeConfig } from "@/components/feed/post-type-config";
+import type { PostType, PollOption } from "@/types/types";
 
 interface PostDetailViewProps {
     post: {
@@ -49,6 +52,9 @@ interface PostDetailViewProps {
         comments: number;
         image?: string;
         gifUrl?: string;
+        postType?: PostType;
+        pollOptions?: PollOption[];
+        pollEndsAt?: string;
     };
     initialComments: CommentItem[];
     initialHasMore: boolean;
@@ -58,6 +64,8 @@ export function PostDetailView({ post, initialComments, initialHasMore }: PostDe
     const router = useRouter();
     const { currentUser } = useAuth();
     const profileHref = post.author.id ? (currentUser?.id === post.author.id ? "/profile" : `/profile/${post.author.id}`) : "/profile";
+
+    const typeConfig = getPostTypeConfig(post.postType);
 
     // Like state
     const [isLiked, setIsLiked] = useState(post.hasLiked || false);
@@ -136,7 +144,12 @@ export function PostDetailView({ post, initialComments, initialHasMore }: PostDe
         };
     }, []);
 
+    const isLikingRef = useRef(false);
+
     const handleLike = async () => {
+        if (isLikingRef.current) return;
+        isLikingRef.current = true;
+
         const newIsLiked = !isLiked;
         setIsLiked(newIsLiked);
         setLikeCount(prev => (newIsLiked ? prev + 1 : prev - 1));
@@ -148,6 +161,8 @@ export function PostDetailView({ post, initialComments, initialHasMore }: PostDe
             // Rollback on error
             setIsLiked(!newIsLiked);
             setLikeCount(prev => (!newIsLiked ? prev + 1 : prev - 1));
+        } finally {
+            isLikingRef.current = false;
         }
     };
 
@@ -246,8 +261,11 @@ export function PostDetailView({ post, initialComments, initialHasMore }: PostDe
         e.preventDefault();
         if ((!commentText.trim() && !commentGifUrl) || isSubmittingComment) return;
 
-        const serialized = serializeMentions(commentText, commentMentions);
+        const textToSubmit = commentText;
+        const mentionsToSubmit = commentMentions;
+        const serialized = serializeMentions(textToSubmit, mentionsToSubmit);
         const originalGif = commentGifUrl;
+
         setCommentText("");
         setCommentMentions([]);
         setCommentGifUrl(null);
@@ -256,23 +274,35 @@ export function PostDetailView({ post, initialComments, initialHasMore }: PostDe
         setIsSubmittingComment(true);
 
         try {
-            const data = await postService.addComment(post.id, serialized, originalGif || undefined);
+            const data = await postService.addComment(
+                post.id,
+                serialized,
+                originalGif || undefined
+            );
+
             if (currentUser) {
                 appendComment({
                     id: data.id,
                     text: data.content,
                     author: currentUser.name,
                     authorId: currentUser.id,
-                    avatar: currentUser.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=current-user`,
+                    avatar:
+                        currentUser.avatar ||
+                        `https://api.dicebear.com/7.x/avataaars/svg?seed=current-user`,
                     gifUrl: data.gifUrl ?? data.gif_url ?? undefined,
                     time: new Date(data.createdAt).toLocaleDateString(),
                 });
+
                 setCommentCount((count) => count + 1);
             }
         } catch (error) {
             console.error("Comment error:", error);
+
+            // Restore the user's comment if sending fails
             setCommentText(textToSubmit);
+            setCommentMentions(mentionsToSubmit);
             setCommentGifUrl(originalGif);
+
             setFeedback("Failed to post comment.");
         } finally {
             setIsSubmittingComment(false);
@@ -292,247 +322,266 @@ export function PostDetailView({ post, initialComments, initialHasMore }: PostDe
             </Link>
 
             {/* Post card */}
-            <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm transition-all">
-                {/* Author & Menu */}
-                <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                        <Link
-                            href={profileHref}
-                            className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-border bg-secondary transition-opacity hover:opacity-80"
-                            title={`View ${post.author.name}'s profile`}
-                        >
-                            <img
-                                src={post.author.avatar}
-                                alt={post.author.name}
-                                className="h-full w-full object-cover"
-                            />
-                        </Link>
-                        <div>
+            <div className={`rounded-2xl border ${typeConfig ? typeConfig.cardBorder : "border-border"} bg-card shadow-sm transition-all overflow-hidden`}>
+                {/* Top Post Type Header Bar */}
+                {typeConfig && (
+                    <div className={`flex items-center justify-between px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider border-b ${typeConfig.headerBg} ${typeConfig.headerBorder} ${typeConfig.headerText}`}>
+                        <div className="flex items-center gap-2">
+                            <typeConfig.icon className="h-3.5 w-3.5 shrink-0" />
+                            <span>{typeConfig.label}</span>
+                        </div>
+                    </div>
+                )}
+
+                <div className="p-4 sm:p-5">
+                    {/* Author & Menu */}
+                    <div className="flex items-start justify-between gap-3 mb-4">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
                             <Link
                                 href={profileHref}
-                                className="font-semibold text-foreground hover:text-primary transition-colors block leading-tight"
+                                className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-border bg-secondary transition-opacity hover:opacity-85"
                                 title={`View ${post.author.name}'s profile`}
                             >
-                                {post.author.name}
+                                <img
+                                    src={post.author.avatar}
+                                    alt={post.author.name}
+                                    className="h-full w-full object-cover"
+                                />
                             </Link>
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                                {post.author.role} &middot; {post.timestamp}
-                            </p>
+                            <div className="min-w-0 flex-1">
+                                <Link
+                                    href={profileHref}
+                                    className="font-semibold text-foreground hover:text-primary transition-colors block leading-tight text-base"
+                                    title={`View ${post.author.name}'s profile`}
+                                >
+                                    {post.author.name}
+                                </Link>
+                                <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                                    {post.author.role} &middot; {post.timestamp}
+                                </p>
+                            </div>
                         </div>
-                    </div>
 
-                    <div className="relative" ref={menuRef}>
-                        <button
-                            onClick={handleMenuClick}
-                            className="rounded-full p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                            title="Options"
-                        >
-                            <MoreHorizontal className="h-5 w-5" />
-                        </button>
-                        {isMenuOpen && (
-                            <div className="absolute right-0 top-full mt-1 w-44 rounded-xl border border-border bg-card p-1 shadow-lg ring-1 ring-black/5 animate-in fade-in zoom-in-95 duration-200 z-20">
-                                <div className="relative">
-                                    <button
-                                        type="button"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setIsMenuShareOpen(!isMenuShareOpen);
-                                        }}
-                                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
-                                    >
-                                        <div className="flex items-center gap-2">
-                                            <Share2 className="h-4 w-4 text-muted-foreground" />
-                                            Share
-                                        </div>
-                                        <ChevronRight className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${isMenuShareOpen ? "rotate-90 sm:rotate-0 sm:translate-x-0.5" : ""}`} />
-                                    </button>
+                        <div className="relative" ref={menuRef}>
+                            <button
+                                onClick={handleMenuClick}
+                                className="rounded-full p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                                title="Options"
+                            >
+                                <MoreHorizontal className="h-5 w-5" />
+                            </button>
+                            {isMenuOpen && (
+                                <div className="absolute right-0 top-full mt-1 w-44 rounded-xl border border-border bg-card p-1 shadow-lg ring-1 ring-black/5 animate-in fade-in zoom-in-95 duration-200 z-20">
+                                    <div className="relative">
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setIsMenuShareOpen(!isMenuShareOpen);
+                                            }}
+                                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+                                        >
+                                            <div className="flex items-center gap-2">
+                                                <Share2 className="h-4 w-4 text-muted-foreground" />
+                                                Share
+                                            </div>
+                                            <ChevronRight className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${isMenuShareOpen ? "rotate-90 sm:rotate-0 sm:translate-x-0.5" : ""}`} />
+                                        </button>
 
-                                    {isMenuShareOpen && (
-                                        <div className="mt-1 sm:mt-0 sm:absolute sm:right-full sm:top-0 sm:mr-1 w-full sm:w-44 rounded-xl border border-border bg-card p-1 shadow-lg animate-in fade-in zoom-in-95 duration-150 z-30">
+                                        {isMenuShareOpen && (
+                                            <div className="mt-1 sm:mt-0 sm:absolute sm:right-full sm:top-0 sm:mr-1 w-full sm:w-44 rounded-xl border border-border bg-card p-1 shadow-lg animate-in fade-in zoom-in-95 duration-150 z-30">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleShareAction("LinkedIn")}
+                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-secondary"
+                                                >
+                                                    <Linkedin className="h-3.5 w-3.5 text-blue-600" />
+                                                    LinkedIn
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleShareAction("Email")}
+                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-secondary"
+                                                >
+                                                    <Mail className="h-3.5 w-3.5 text-orange-500" />
+                                                    Email
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleShareAction("Teams")}
+                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-secondary"
+                                                >
+                                                    <Users className="h-3.5 w-3.5 text-indigo-500" />
+                                                    Teams
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleShareAction("Copy")}
+                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-secondary"
+                                                >
+                                                    {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <LinkIcon className="h-3.5 w-3.5 text-muted-foreground" />}
+                                                    {copied ? "Copied!" : "Copy link"}
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {isOwner && (
+                                        <>
                                             <button
-                                                type="button"
-                                                onClick={() => handleShareAction("LinkedIn")}
-                                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-secondary"
+                                                onClick={handleEdit}
+                                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
                                             >
-                                                <Linkedin className="h-3.5 w-3.5 text-blue-600" />
-                                                LinkedIn
+                                                <Edit2 className="h-4 w-4 text-muted-foreground" />
+                                                Edit
                                             </button>
                                             <button
-                                                type="button"
-                                                onClick={() => handleShareAction("Email")}
-                                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-secondary"
+                                                onClick={handleDelete}
+                                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-red-500 transition-colors hover:bg-red-500/10"
                                             >
-                                                <Mail className="h-3.5 w-3.5 text-orange-500" />
-                                                Email
+                                                <Trash2 className="h-4 w-4" />
+                                                Delete
                                             </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleShareAction("Teams")}
-                                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-secondary"
-                                            >
-                                                <Users className="h-3.5 w-3.5 text-indigo-500" />
-                                                Teams
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleShareAction("Copy")}
-                                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-secondary"
-                                            >
-                                                {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <LinkIcon className="h-3.5 w-3.5 text-muted-foreground" />}
-                                                {copied ? "Copied!" : "Copy link"}
-                                            </button>
-                                        </div>
+                                        </>
                                     )}
                                 </div>
-
-                                {isOwner && (
-                                    <>
-                                        <button
-                                            onClick={handleEdit}
-                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
-                                        >
-                                            <Edit2 className="h-4 w-4 text-muted-foreground" />
-                                            Edit
-                                        </button>
-                                        <button
-                                            onClick={handleDelete}
-                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-red-500 transition-colors hover:bg-red-500/10"
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                            Delete
-                                        </button>
-                                    </>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                {/* Content - full content on single post page */}
-                {isEditing ? (
-                    <div className="mb-4">
-                        <MentionInput
-                            multiline
-                            rows={4}
-                            value={editContent}
-                            onChange={setEditContent}
-                            onMentionsChange={setEditMentions}
-                            className="w-full rounded-xl border border-border bg-background p-3 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                        />
-                        <div className="mt-2 flex justify-end gap-2">
-                            <button
-                                type="button"
-                                disabled={isSavingEdit}
-                                onClick={handleCancelEdit}
-                                className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                type="button"
-                                disabled={isSavingEdit || !editContent.trim()}
-                                onClick={handleSaveEdit}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                            >
-                                {isSavingEdit ? (
-                                    <>
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                        <span>Saving...</span>
-                                    </>
-                                ) : (
-                                    "Save"
-                                )}
-                            </button>
+                            )}
                         </div>
                     </div>
-                ) : (
-                    <div className="mb-4">
-                        <HashtagText
-                            text={content}
-                            hashtagContext="post"
-                            className="text-sm sm:text-base leading-relaxed text-foreground/90 whitespace-pre-line block"
-                        />
-                    </div>
-                )}
 
-                {/* Image */}
-                {post.image && (
-                    <div className="mb-4 overflow-hidden rounded-xl border border-border">
-                        <img
-                            src={post.image}
-                            alt="Post image"
-                            className="w-full object-cover"
-                        />
-                    </div>
-                )}
-
-                {/* GIF */}
-                {post.gifUrl && (
-                    <div className="mb-4 overflow-hidden rounded-xl border border-border">
-                        <img src={post.gifUrl} alt="Post GIF" className="w-full object-cover" />
-                    </div>
-                )}
-
-                {/* Actions: Like, Comment Count, Share */}
-                <div className="flex items-center justify-between border-t border-border pt-3 relative">
-                    <button
-                        onClick={handleLike}
-                        className={`group flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-secondary ${
-                            isLiked ? "text-primary" : "text-muted-foreground hover:text-primary"
-                        }`}
-                    >
-                        <ThumbsUp className={`h-4 w-4 transition-transform group-active:scale-125 ${isLiked ? "fill-current" : ""}`} />
-                        <span>{likeCount} {likeCount === 1 ? "Like" : "Likes"}</span>
-                    </button>
-
-                    <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground px-3 py-2">
-                        <MessageCircle className="h-4 w-4" />
-                        <span>{commentCount} {commentCount === 1 ? "Comment" : "Comments"}</span>
-                    </div>
-
-                    <div className="relative" ref={shareRef}>
-                        <button
-                            onClick={handleShareClick}
-                            className={`group flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-secondary ${
-                                isShareOpen ? "text-primary bg-secondary" : "text-muted-foreground hover:text-primary"
-                            }`}
-                        >
-                            <Share2 className="h-4 w-4" />
-                            <span className="hidden sm:inline">Share</span>
-                        </button>
-
-                        {isShareOpen && (
-                            <div className="absolute right-0 bottom-full mb-2 w-56 rounded-xl border border-border bg-card p-1 shadow-lg ring-1 ring-black/5 animate-in fade-in zoom-in-95 duration-200 z-10">
+                    {/* Content */}
+                    {isEditing ? (
+                        <div className="mb-4">
+                            <MentionInput
+                                multiline
+                                rows={4}
+                                value={editContent}
+                                onChange={setEditContent}
+                                onMentionsChange={setEditMentions}
+                                className="w-full rounded-xl border border-border bg-background p-3 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                            <div className="mt-2 flex justify-end gap-2">
                                 <button
-                                    onClick={handleCopyLink}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+                                    type="button"
+                                    disabled={isSavingEdit}
+                                    onClick={handleCancelEdit}
+                                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
                                 >
-                                    {copied ? <Check className="h-4 w-4 text-green-500" /> : <LinkIcon className="h-4 w-4" />}
-                                    {copied ? "Copied!" : "Copy Link"}
+                                    Cancel
                                 </button>
                                 <button
-                                    onClick={() => handleShareAction("Teams")}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+                                    type="button"
+                                    disabled={isSavingEdit || !editContent.trim()}
+                                    onClick={handleSaveEdit}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                                 >
-                                    <Users className="h-4 w-4 text-indigo-500" />
-                                    Share to Teams
-                                </button>
-                                <button
-                                    onClick={() => handleShareAction("Email")}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
-                                >
-                                    <Mail className="h-4 w-4 text-orange-500" />
-                                    Share via Email
-                                </button>
-                                <button
-                                    onClick={() => handleShareAction("LinkedIn")}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
-                                >
-                                    <Linkedin className="h-4 w-4 text-blue-600" />
-                                    Share to LinkedIn
+                                    {isSavingEdit ? (
+                                        <>
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                            <span>Saving...</span>
+                                        </>
+                                    ) : (
+                                        "Save"
+                                    )}
                                 </button>
                             </div>
-                        )}
+                        </div>
+                    ) : (
+                        <div className="mb-4">
+                            <HashtagText
+                                text={content}
+                                hashtagContext="post"
+                                className={`text-base leading-relaxed whitespace-pre-line block ${
+                                    typeConfig?.contentClass || "text-foreground/90"
+                                } ${post.postType === 'question' ? 'text-foreground font-medium' : ''}`}
+                            />
+                        </div>
+                    )}
+
+                    {/* Type-Specific: Poll Widget */}
+                    {post.postType === "poll" && post.pollOptions && post.pollOptions.length > 0 && (
+                        <div className="mb-4">
+                            <PollWidget postId={post.id} options={post.pollOptions} pollEndsAt={post.pollEndsAt} />
+                        </div>
+                    )}
+
+                    {/* Image */}
+                    {post.image && (
+                        <div className="mb-4 overflow-hidden rounded-xl border border-border">
+                            <img
+                                src={post.image}
+                                alt="Post image"
+                                className="w-full object-cover max-h-[600px]"
+                            />
+                        </div>
+                    )}
+
+                    {/* GIF */}
+                    {post.gifUrl && (
+                        <div className="mb-4 overflow-hidden rounded-xl border border-border">
+                            <img src={post.gifUrl} alt="Post GIF" className="w-full object-cover max-h-[600px]" />
+                        </div>
+                    )}
+
+                    {/* Actions: Like, Comment Count, Share */}
+                    <div className="flex items-center justify-between border-t border-border pt-3 relative">
+                        <button
+                            onClick={handleLike}
+                            className={`group flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-secondary ${isLiked ? "text-primary" : "text-muted-foreground hover:text-primary"
+                                }`}
+                        >
+                            <ThumbsUp className={`h-4 w-4 transition-transform group-active:scale-125 ${isLiked ? "fill-current" : ""}`} />
+                            <span>{likeCount} {likeCount === 1 ? "Like" : "Likes"}</span>
+                        </button>
+
+                        <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground px-3 py-2">
+                            <MessageCircle className="h-4 w-4" />
+                            <span>{commentCount} {commentCount === 1 ? "Comment" : "Comments"}</span>
+                        </div>
+
+                        <div className="relative" ref={shareRef}>
+                            <button
+                                onClick={handleShareClick}
+                                className={`group flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-secondary ${isShareOpen ? "text-primary bg-secondary" : "text-muted-foreground hover:text-primary"
+                                    }`}
+                            >
+                                <Share2 className="h-4 w-4" />
+                                <span className="hidden sm:inline">Share</span>
+                            </button>
+
+                            {isShareOpen && (
+                                <div className="absolute right-0 bottom-full mb-2 w-56 rounded-xl border border-border bg-card p-1 shadow-lg ring-1 ring-black/5 animate-in fade-in zoom-in-95 duration-200 z-10">
+                                    <button
+                                        onClick={handleCopyLink}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+                                    >
+                                        {copied ? <Check className="h-4 w-4 text-green-500" /> : <LinkIcon className="h-4 w-4" />}
+                                        {copied ? "Copied!" : "Copy Link"}
+                                    </button>
+                                    <button
+                                        onClick={() => handleShareAction("Teams")}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+                                    >
+                                        <Users className="h-4 w-4 text-indigo-500" />
+                                        Share to Teams
+                                    </button>
+                                    <button
+                                        onClick={() => handleShareAction("Email")}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+                                    >
+                                        <Mail className="h-4 w-4 text-orange-500" />
+                                        Share via Email
+                                    </button>
+                                    <button
+                                        onClick={() => handleShareAction("LinkedIn")}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+                                    >
+                                        <Linkedin className="h-4 w-4 text-blue-600" />
+                                        Share to LinkedIn
+                                    </button>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>

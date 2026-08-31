@@ -151,18 +151,6 @@ export async function getAnnouncements({
     }
   }
 
-  // Get user's group IDs for server-side visibility enforcement
-  let userGroupIds: string[] = [];
-  if (currentUserId && !isAdmin) {
-    const { data: userMemberships } = await supabase
-      .from('group_members')
-      .select('group_id')
-      .eq('user_id', currentUserId);
-    if (userMemberships) {
-      userGroupIds = userMemberships.map((m: any) => m.group_id);
-    }
-  }
-
   const now = new Date().toISOString();
 
   let query = supabase
@@ -177,7 +165,7 @@ export async function getAnnouncements({
     })
     .range(
       offset,
-      offset + limit * 3
+      offset + limit - 1
     );
 
   if (
@@ -201,7 +189,7 @@ export async function getAnnouncements({
 
     throw new Error(
       error.message ||
-        "Failed to load announcements"
+      "Failed to load announcements"
     );
   }
 
@@ -209,12 +197,31 @@ export async function getAnnouncements({
     mapAnnouncement
   );
 
+  // Fast path: admin sees all announcements
+  if (isAdmin) {
+    return all.slice(0, limit);
+  }
+
+  // Lazy group lookup: check if any announcement targets groups
+  const hasGroupAnnouncements = all.some(
+    (a) => a.target_audience === "groups" && Array.isArray(a.groups) && a.groups.length > 0
+  );
+
+  let userGroupIds: string[] = [];
+  if (currentUserId && hasGroupAnnouncements) {
+    const { data: userMemberships } = await supabase
+      .from('group_members')
+      .select('group_id')
+      .eq('user_id', currentUserId);
+    if (userMemberships) {
+      userGroupIds = userMemberships.map((m: any) => m.group_id);
+    }
+  }
+
   // Server-side Visibility Enforcement:
-  // 1. Admin sees everything.
-  // 2. Everyone-targeted announcements are visible to all users.
-  // 3. Group-targeted announcements are only visible if user is a member of at least one targeted group.
+  // 1. Everyone-targeted announcements are visible to all users.
+  // 2. Group-targeted announcements are only visible if user is a member of at least one targeted group.
   const announcements = all.filter((a) => {
-    if (isAdmin) return true;
     if (!a.target_audience || a.target_audience === "everyone") return true;
     if (a.target_audience === "groups" && Array.isArray(a.groups) && a.groups.length > 0) {
       return a.groups.some((g) => userGroupIds.includes(g.id));
@@ -294,7 +301,7 @@ export async function getAllAnnouncementsAdmin({
 
     throw new Error(
       error.message ||
-        "Failed to load announcements"
+      "Failed to load announcements"
     );
   }
 
@@ -325,7 +332,7 @@ export async function getAnnouncementById(
   if (error) {
     throw new Error(
       error.message ||
-        "Failed to load announcement"
+      "Failed to load announcement"
     );
   }
 
@@ -412,7 +419,7 @@ export async function createAnnouncement(
 
     throw new Error(
       error.message ||
-        "Failed to create announcement"
+      "Failed to create announcement"
     );
   }
 
@@ -518,7 +525,7 @@ export async function updateAnnouncement(
 
     throw new Error(
       error.message ||
-        "Failed to update announcement"
+      "Failed to update announcement"
     );
   }
 
@@ -619,7 +626,7 @@ export async function setAnnouncementPublished(
 
     throw new Error(
       error.message ||
-        "Failed to update publish state"
+      "Failed to update publish state"
     );
   }
 
@@ -680,7 +687,7 @@ export async function deleteAnnouncement(
 
     throw new Error(
       error.message ||
-        "Failed to delete announcement"
+      "Failed to delete announcement"
     );
   }
 

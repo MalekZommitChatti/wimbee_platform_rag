@@ -423,13 +423,17 @@ export async function getNotifications(options?: { offset?: number; limit?: numb
     const session = await auth();
     if (!session?.user?.email) return options ? { notifications: [], hasMore: false } : [];
 
-    const { data: user, error: uError } = await supabase
-        .from('User')
-        .select('id')
-        .eq('email', session.user.email)
-        .single();
+    let userId = (session.user as any)?.id;
+    if (!userId) {
+        const { data: user, error: uError } = await supabase
+            .from('User')
+            .select('id')
+            .eq('email', session.user.email)
+            .single();
 
-    if (uError || !user) return options ? { notifications: [], hasMore: false } : [];
+        if (uError || !user) return options ? { notifications: [], hasMore: false } : [];
+        userId = user.id;
+    }
 
     const offset = options?.offset ?? 0;
     const limit = options?.limit ?? 20;
@@ -437,7 +441,7 @@ export async function getNotifications(options?: { offset?: number; limit?: numb
     let query = supabase
         .from('Notification')
         .select('*')
-        .eq('userId', user.id)
+        .eq('userId', userId)
         .neq('type', 'chat')
         .order('createdAt', { ascending: false });
 

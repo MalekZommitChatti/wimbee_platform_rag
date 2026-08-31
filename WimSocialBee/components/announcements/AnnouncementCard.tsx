@@ -2,6 +2,7 @@
 
 import React from "react";
 import { format } from "date-fns";
+import { Megaphone } from "lucide-react";
 import { getPriorityStyle } from "@/lib/announcement-theme";
 
 type Announcement = {
@@ -28,58 +29,70 @@ export default function AnnouncementCard({
     announcement;
 
   const style = getPriorityStyle(priority);
+  const isUrgent = priority === "urgent";
+  const isImportant = priority === "important";
 
   return (
-    <article className="group relative overflow-hidden rounded-xl border bg-card transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/5">
-      {/* Priority rail */}
-      <span
-        aria-hidden
-        className={`absolute inset-y-0 left-0 w-1 ${style.bar}`}
-      />
-
-      <div className="flex items-start justify-between gap-4 px-5 pb-1 pt-5">
-        <div className="flex min-w-0 items-center gap-2 flex-wrap">
-          <span
-            aria-hidden
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-              is_published ? "bg-emerald-500" : "bg-muted-foreground/30"
-            } ${is_published && priority === "urgent" ? "animate-pulse" : ""}`}
-          />
-          <span
-            className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${style.badgeBg} ${style.badgeText}`}
-          >
-            {style.label}
-          </span>
-
-          {target_audience === "groups" && groups && groups.length > 0 && (
-            <div className="flex items-center gap-1 flex-wrap">
-              {groups.map((g) => (
-                <span
-                  key={g.id}
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium bg-secondary/80 text-foreground border border-border"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: g.color || '#3b82f6' }} />
-                  {g.name}
-                </span>
-              ))}
-            </div>
+    <article 
+      className={`group relative overflow-hidden rounded-2xl border bg-card transition-all duration-300 hover:shadow-md ${
+        isUrgent 
+          ? "border-red-500/30 dark:border-red-500/40 shadow-sm" 
+          : isImportant 
+          ? "border-amber-500/30 dark:border-amber-500/40 shadow-sm" 
+          : "border-blue-500/20 dark:border-blue-500/25"
+      }`}
+    >
+      {/* Top Announcement Header Bar */}
+      <div 
+        className={`flex items-center justify-between px-4 py-2 text-[11px] font-bold uppercase tracking-wider border-b ${
+          isUrgent 
+            ? "bg-red-500/10 border-red-500/20 text-red-700 dark:text-red-300" 
+            : isImportant 
+            ? "bg-amber-500/10 border-amber-500/20 text-amber-700 dark:text-amber-300" 
+            : "bg-blue-500/10 border-blue-500/20 text-blue-700 dark:text-blue-300"
+        }`}
+      >
+        <div className="flex items-center gap-2 flex-wrap">
+          <Megaphone className="h-3.5 w-3.5 shrink-0" />
+          <span>Announcement</span>
+          {priority && priority !== "normal" && (
+            <span 
+              className={`inline-flex items-center rounded-full px-1.5 py-0.2 text-[10px] font-semibold uppercase ${style.badgeBg} ${style.badgeText} border border-current/20`}
+            >
+              {style.label}
+            </span>
           )}
         </div>
 
         {published_at && (
-          <time className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+          <time className="shrink-0 text-[11px] text-muted-foreground font-medium">
             {format(new Date(published_at), "MMM d, yyyy")}
           </time>
         )}
       </div>
 
-      <div className="px-5 pb-5 pt-2">
+      <div className="p-4 sm:p-5">
+        {/* Groups target badge if targeted */}
+        {target_audience === "groups" && groups && groups.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap mb-2.5">
+            {groups.map((g) => (
+              <span
+                key={g.id}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold bg-secondary text-foreground border border-border"
+              >
+                <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: g.color || '#3b82f6' }} />
+                {g.name}
+              </span>
+            ))}
+          </div>
+        )}
+
         <h3 className="text-base font-semibold leading-snug tracking-tight text-foreground">
           {title}
         </h3>
 
         <div
-          className={`mt-1.5 whitespace-pre-line text-sm leading-relaxed text-muted-foreground ${
+          className={`mt-2 whitespace-pre-line text-sm leading-relaxed text-foreground/90 ${
             compact ? "line-clamp-2" : ""
           }`}
         >

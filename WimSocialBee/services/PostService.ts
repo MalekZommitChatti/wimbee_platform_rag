@@ -1,4 +1,4 @@
-import { getPosts, getPostById, createPost, deletePost, updatePost, toggleLike, addComment, getComments, deleteComment, getPostsByUser, getCommentsByUser, getPostsByHashtag as getPostsByHashtagAction } from "@/actions/post";
+import { getPosts, getPostById, createPost, deletePost, updatePost, toggleLike, addComment, getComments, deleteComment, getPostsByUser, getCommentsByUser, getPostsByHashtag as getPostsByHashtagAction, votePoll, getPollResults } from "@/actions/post";
 import { Post } from "@/types/types";
 
 export const POSTS_PAGE_SIZE = 8;
@@ -23,9 +23,19 @@ class PostService {
         return await getPostById(id);
     }
 
-    async createPost(content: string, author: Post["author"], image?: string, gifUrl?: string, audience: "public" | "groups" = "public", groupIds: string[] = []) {
+    async createPost(
+        content: string,
+        author: Post["author"],
+        image?: string,
+        gifUrl?: string,
+        audience: "public" | "groups" = "public",
+        groupIds: string[] = [],
+        postType: string = "discussion",
+        pollOptions: string[] = [],
+        pollEndsAt?: string
+    ) {
         // Author argument is ignored as server action uses session user
-        return await createPost(content, image, gifUrl, audience, groupIds);
+        return await createPost(content, image, gifUrl, audience, groupIds, postType, pollOptions, pollEndsAt);
     }
 
     async deletePost(id: string): Promise<void> {
@@ -67,6 +77,15 @@ class PostService {
     async getPostsByHashtag(hashtag: string, offset: number = 0, limit: number = POSTS_PAGE_SIZE) {
         return await getPostsByHashtagAction(hashtag, { offset, limit });
     }
+
+    async votePoll(optionId: string) {
+        return await votePoll(optionId);
+    }
+
+    async getPollResults(postId: string) {
+        return await getPollResults(postId);
+    }
 }
 
 export const postService = new PostService();
+

@@ -43,6 +43,15 @@ export interface AITool {
     iconName?: string;
 }
 
+export type PostType = "discussion" | "question" | "poll" | "celebration" | "idea" | "achievement";
+
+export interface PollOption {
+    id: string;
+    optionText: string;
+    voteCount: number;
+    hasVoted: boolean;
+}
+
 export interface Post {
     id: string;
     author: {
@@ -60,6 +69,9 @@ export interface Post {
     gifUrl?: string;
     audience?: "public" | "groups";
     groups?: { id: string; name: string; color: string }[];
+    postType?: PostType;
+    pollOptions?: PollOption[];
+    pollEndsAt?: string;
 }
 
 export interface SearchResult {

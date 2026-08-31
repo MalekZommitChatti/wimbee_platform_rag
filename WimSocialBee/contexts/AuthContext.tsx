@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, createContext, useContext } from "react";
+import { useState, useEffect, useCallback, useMemo, createContext, useContext, useRef } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { getUserByEmail } from "@/actions/user";
 
@@ -30,10 +30,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: session, status } = useSession();
     const [localUser, setLocalUser] = useState<User | null>(null);
 
+    // Use a ref to hold the current session email so refreshUser doesn't need
+    // `session` as a dependency. Without this, useCallback recreates refreshUser
+    // on every render (because useSession() returns a new object each time),
+    // which causes the useEffect to re-fire endlessly → infinite loop.
+    const sessionEmailRef = useRef<string | null>(null);
+    sessionEmailRef.current = session?.user?.email ?? null;
+
     const refreshUser = useCallback(async () => {
-        if (session?.user?.email) {
+        const email = sessionEmailRef.current;
+        if (email) {
             try {
-                const dbUser = await getUserByEmail(session.user.email);
+                const dbUser = await getUserByEmail(email);
                 if (dbUser) {
                     setLocalUser(dbUser);
                 }
@@ -41,29 +49,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 console.error("Error refreshing user from DB:", error);
             }
         }
-    }, [session]);
+    }, []); // stable — no deps because we read email from ref
 
     useEffect(() => {
         if (status === "authenticated" && session?.user?.email) {
-            // Initial load from session for immediate feedback
             const sessionUser = session.user as any;
-            if (!localUser) {
-                setLocalUser({
-                    id: sessionUser.id || sessionUser.email || "user-id",
-                    email: sessionUser.email || "",
-                    name: sessionUser.name || "",
-                    role: sessionUser.role === "admin" ? "admin" : "user",
-                    category: sessionUser.category || "Public",
-                    jobTitle: sessionUser.jobTitle || "Team Member",
-                    avatar: sessionUser.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${sessionUser.email}`,
-                });
-            }
-            // Then fetch truth from DB
-            refreshUser();
+            // Set directly from verified session payload for instantaneous availability
+            setLocalUser({
+                id: sessionUser.id || sessionUser.email || "user-id",
+                email: sessionUser.email || "",
+                name: sessionUser.name || "",
+                role: sessionUser.role === "admin" ? "admin" : "user",
+                category: sessionUser.category || "Public",
+                jobTitle: sessionUser.jobTitle || "Team Member",
+                avatar: sessionUser.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${sessionUser.email}`,
+            });
         } else if (status === "unauthenticated") {
             setLocalUser(null);
         }
-    }, [session, status, refreshUser]); // Note: localUser is NOT in deps to avoid loops
+    }, [status, session?.user?.email]);
 
     const isAdmin = useCallback(() => localUser?.role === "admin", [localUser]);
 

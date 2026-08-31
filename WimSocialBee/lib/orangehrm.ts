@@ -9,13 +9,20 @@ type TokenResponse = {
     refresh_token?: string;
 };
 
+let cachedToken: { token: string; expiresAt: number } | null = null;
+let cachedLeaves: { data: any; expiresAt: number } | null = null;
+
 async function getOrangeAccessToken(): Promise<string> {
     if (!baseUrl || !clientId || !clientSecret) {
         throw new Error("Missing OrangeHRM OAuth environment variables.");
     }
-    const tokenUrl = `${baseUrl}/oauth/issueToken`;
 
-    console.log("TOKEN URL =", tokenUrl);
+    // Return cached token if still valid (with 60s buffer)
+    if (cachedToken && Date.now() < cachedToken.expiresAt) {
+        return cachedToken.token;
+    }
+
+    const tokenUrl = `${baseUrl}/oauth/issueToken`;
 
     const res = await fetch(tokenUrl, {
         method: "POST",
@@ -32,8 +39,6 @@ async function getOrangeAccessToken(): Promise<string> {
     });
 
     const text = await res.text();
-    console.log("TOKEN RESPONSE STATUS =", res.status);
-    console.log("TOKEN RESPONSE BODY =", text);
 
     if (!res.ok) {
         throw new Error(`Token error: ${res.status} - ${text}`);
@@ -45,10 +50,21 @@ async function getOrangeAccessToken(): Promise<string> {
         throw new Error("OrangeHRM token response does not contain access_token.");
     }
 
+    const ttlMs = ((data.expires_in || 3600) - 60) * 1000;
+    cachedToken = {
+        token: data.access_token,
+        expiresAt: Date.now() + Math.max(ttlMs, 60000),
+    };
+
     return data.access_token;
 }
 
 export async function getEmployeeLeaves() {
+    // Check short-lived cache (60 seconds)
+    if (cachedLeaves && Date.now() < cachedLeaves.expiresAt) {
+        return cachedLeaves.data;
+    }
+
     const accessToken = await getOrangeAccessToken();
 
     // Get today's date in YYYY-MM-DD format
@@ -69,7 +85,6 @@ export async function getEmployeeLeaves() {
     });
 
     const leavesUrl = `${baseUrl}/api/leaveEvents?${params.toString()}`;
-    console.log("LEAVES URL =", leavesUrl);
 
     const res = await fetch(leavesUrl, {
         method: "GET",
@@ -81,13 +96,16 @@ export async function getEmployeeLeaves() {
     });
 
     const text = await res.text();
-    console.log("LEAVES RESPONSE STATUS =", res.status);
-    // Be careful with logging potentially large responses in production, but keeping it for now
-    // console.log("LEAVES RESPONSE BODY =", text);
 
     if (!res.ok) {
         throw new Error(`OrangeHRM error: ${res.status} - ${text}`);
     }
 
-    return JSON.parse(text);
-}
+    const result = JSON.parse(text);
+    cachedLeaves = {
+        data: result,
+        expiresAt: Date.now() + 60 * 1000, // 60s cache
+    };
+
+    return result;
+}

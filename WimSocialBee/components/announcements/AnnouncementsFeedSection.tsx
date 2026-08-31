@@ -11,6 +11,7 @@ export default function AnnouncementsFeedSection() {
 
   useEffect(() => {
     let mounted = true;
+
     announcementService
       .getLatest(3)
       .then((res) => {
@@ -25,12 +26,17 @@ export default function AnnouncementsFeedSection() {
           setLoading(false);
         }
       });
+
     return () => {
       mounted = false;
     };
   }, []);
 
-  if (!loading && !error && !announcements?.length) return null;
+  // Don't render anything while announcements are loading.
+  if (loading) return null;
+
+  // Don't render the section if there are no announcements.
+  if (!error && !announcements.length) return null;
 
   return (
     <div className="mb-6">
@@ -43,12 +49,13 @@ export default function AnnouncementsFeedSection() {
             className="h-4 w-4 text-muted-foreground"
           >
             <path
-              d="M2.5 10a7.5 7.5 0 0 1 15 0M5 10a5 5 0 0 1 10 0M10 10a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8ZM10 11.8V17"
+              d="M2.5 10a7.5 7.5 0 0 1 15 0M5 10a5 5 0 0 1 10 0M10 10a.9.9 0 1 1 0 1.8.9 0 0 1 0-1.8ZM10 11.8V17"
               stroke="currentColor"
               strokeWidth="1.4"
               strokeLinecap="round"
             />
           </svg>
+
           Announcements
         </h4>
 
@@ -64,19 +71,14 @@ export default function AnnouncementsFeedSection() {
         <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
-      ) : loading ? (
-        <div className="flex flex-col gap-2">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-[86px] animate-pulse rounded-xl border bg-muted/40"
-            />
-          ))}
-        </div>
       ) : (
         <div className="flex flex-col gap-2">
           {announcements.map((a) => (
-            <AnnouncementCard key={a.id} announcement={a} compact />
+            <AnnouncementCard
+              key={a.id}
+              announcement={a}
+              compact
+            />
           ))}
         </div>
       )}

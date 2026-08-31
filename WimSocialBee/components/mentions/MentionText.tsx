@@ -161,7 +161,7 @@ function renderPlainMentions(text: string): React.ReactNode[] {
      * @Admin User
      */
     const regex =
-        /(^|\s)(@[A-Za-z0-9][A-Za-z0-9._-]*(?:\s+[A-Za-z0-9][A-Za-z0-9._-]*)*)/g;
+        /(^|\s)(@[A-Za-z0-9_.-]+(?:\s[A-Za-z0-9_.-]+)?)/g;
 
     const result: React.ReactNode[] = [];
 

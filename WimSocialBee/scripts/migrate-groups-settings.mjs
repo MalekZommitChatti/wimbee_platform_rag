@@ -14,7 +14,7 @@ const { Client } = pg;
 
 async function migrate() {
     const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
-    
+
     if (!connectionString) {
         console.log("No DIRECT_URL or DATABASE_URL provided. Connecting via Supabase URL/key fallback if applicable or checking envs.");
     }
@@ -72,7 +72,7 @@ async function migrate() {
         `);
         console.log("Verified 'post_groups' table and indexes.");
 
-        // 4. Announcement target_audience column & announcement_groups table
+        // 4. Announcement visibility column & announcement_groups table
         // Note: Check table name for Announcement (could be "Announcement" or "announcements")
         const resAnn = await client.query(`
             SELECT table_name FROM information_schema.tables 
@@ -82,7 +82,7 @@ async function migrate() {
         console.log(`Found announcement table: "${annTable}"`);
 
         await client.query(`
-            ALTER TABLE "${annTable}" ADD COLUMN IF NOT EXISTS target_audience text DEFAULT 'everyone';
+            ALTER TABLE "${annTable}" ADD COLUMN IF NOT EXISTS visibility text DEFAULT 'everyone';
             
             CREATE TABLE IF NOT EXISTS "announcement_groups" (
                 id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

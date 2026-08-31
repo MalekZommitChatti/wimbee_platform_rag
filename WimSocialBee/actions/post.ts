@@ -6,28 +6,78 @@ import { revalidatePath } from "next/cache";
 import { notifyAllUsers, createNotification } from "./notification";
 
 function mapPost(post: any, currentUserId?: string) {
-    const postGroups = Array.isArray(post.post_groups) 
-        ? post.post_groups.map((pg: any) => pg.group).filter(Boolean)
+    const postGroups = Array.isArray(post.post_groups)
+        ? post.post_groups
+            .map((pg: any) => pg.group)
+            .filter(Boolean)
         : [];
+
+    const author = Array.isArray(post.author)
+        ? post.author[0]
+        : post.author;
+
+    // Map poll options with vote counts and user-voted state
+    let pollOptions: any[] | undefined = undefined;
+    if (Array.isArray(post.poll_options) && post.poll_options.length > 0) {
+        pollOptions = post.poll_options.map((opt: any) => {
+            const votes = Array.isArray(opt.poll_votes) ? opt.poll_votes : [];
+            return {
+                id: opt.id,
+                optionText: opt.option_text,
+                voteCount: votes.length,
+                hasVoted: currentUserId
+                    ? votes.some((v: any) => v.user_id === currentUserId)
+                    : false,
+            };
+        });
+    }
 
     return {
         id: post.id,
+
         author: {
-            id: post.author?.id || undefined,
-            name: post.author?.name || "Unknown",
-            role: post.author?.jobTitle || "Employee",
-            avatar: post.author?.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${post.author?.email}`,
+            id: author?.id || undefined,
+            name: author?.name || "Unknown",
+            role: author?.jobTitle || "Employee",
+            avatar:
+                author?.image ||
+                `https://api.dicebear.com/7.x/avataaars/svg?seed=${author?.email || post.id
+                }`,
         },
+
         content: post.content,
         timestamp: new Date(post.createdAt).toLocaleString(),
-        likes: post.likes?.length || 0,
-        hasLiked: currentUserId ? post.likes?.some((l: any) => l.userId === currentUserId) : false,
-        comments: post.comments?.[0]?.count || 0,
+
+        likes: Array.isArray(post.likes)
+            ? post.likes.length
+            : 0,
+
+        hasLiked: currentUserId
+            ? Array.isArray(post.likes) &&
+            post.likes.some(
+                (l: any) => l.userId === currentUserId
+            )
+            : false,
+
+        comments:
+            Array.isArray(post.comments) &&
+                post.comments[0]?.count
+                ? post.comments[0].count
+                : 0,
+
         image: post.image || undefined,
         gifUrl: post.gif_url || undefined,
+
         audience: post.audience || "public",
+
+        // IMPORTANT: postGroups is defined above
         groups: postGroups,
-        createdAt: new Date(post.createdAt)
+
+        postType: post.post_type || "discussion",
+        pollOptions,
+        pollEndsAt: post.poll_ends_at || undefined,
+
+        createdAt: new Date(post.createdAt),
     };
 }
 
@@ -38,10 +88,13 @@ const POST_SELECT = `
     gif_url,
     createdAt,
     audience,
+    post_type,
+    poll_ends_at,
     author:User(id, name, jobTitle, image, email),
     likes:Like(userId),
     comments:Comment(count),
-    post_groups(group:groups(id, name, color))
+    post_groups(group:groups(id, name, color)),
+    poll_options(id, option_text, poll_votes(id, user_id))
 `;
 
 export async function getPosts(options?: { offset?: number; limit?: number }) {
@@ -65,9 +118,41 @@ export async function getPosts(options?: { offset?: number; limit?: number }) {
     const offset = options?.offset ?? 0;
     const limit = options?.limit ?? 8;
 
-    // Get user's group IDs for server-side visibility enforcement
+    // Fetch exactly the rows we need plus 1 to detect hasMore
+    // No over-fetching multiplier — visibility is checked lazily below
+    const fetchLimit = limit + 1;
+
+    const { data: posts, error } = await supabase
+        .from('Post')
+        .select(POST_SELECT)
+        .order('createdAt', { ascending: false })
+        .range(offset, offset + fetchLimit - 1);
+
+    if (error) {
+        console.error("[GET_POSTS] Error:", error);
+        throw new Error(error.message);
+    }
+
+    const rows = posts || [];
+
+    // Fast path: admin sees everything, skip group membership lookup entirely
+    if (isAdmin) {
+        const hasMore = rows.length > limit;
+        const page = rows.slice(0, limit);
+        return {
+            posts: page.map((post: any) => mapPost(post, currentUserId)),
+            hasMore,
+        };
+    }
+
+    // Check if any group-targeted posts exist in this page — only then fetch memberships.
+    // This avoids the extra round-trip on feeds with only public posts (the common case).
+    const hasGroupPosts = rows.some(
+        (p: any) => p.audience === "groups" && Array.isArray(p.post_groups) && p.post_groups.length > 0
+    );
+
     let userGroupIds: string[] = [];
-    if (currentUserId && !isAdmin) {
+    if (currentUserId && hasGroupPosts) {
         const { data: userMemberships } = await supabase
             .from('group_members')
             .select('group_id')
@@ -77,30 +162,11 @@ export async function getPosts(options?: { offset?: number; limit?: number }) {
         }
     }
 
-    let query = supabase
-        .from('Post')
-        .select(POST_SELECT)
-        .order('createdAt', { ascending: false });
-
-    // Fetch extra to calculate pagination
-    query = query.range(offset, offset + limit * 3);
-
-    const { data: posts, error } = await query;
-
-    if (error) {
-        console.error("[GET_POSTS] Error:", error);
-        throw new Error(error.message);
-    }
-
-    const rows = posts || [];
-
     // Server-side Visibility Enforcement:
-    // 1. Admin sees everything.
-    // 2. Author sees own posts.
-    // 3. Public posts are visible to all authenticated users.
-    // 4. Targeted group posts are only visible if user is a member of at least one targeted group.
+    // 1. Author sees own posts.
+    // 2. Public posts are visible to all authenticated users.
+    // 3. Targeted group posts are only visible if user is a member of at least one targeted group.
     const visiblePosts = rows.filter((p: any) => {
-        if (isAdmin) return true;
         if (currentUserId && p.author?.id === currentUserId) return true;
         if (!p.audience || p.audience === "public") return true;
 
@@ -146,7 +212,7 @@ export async function getPostById(id: string) {
     if (error || !post) return null;
 
     // Server-side visibility check
-    if (!isAdmin && currentUserId && post.author?.id !== currentUserId && post.audience === "groups") {
+    if (!isAdmin && currentUserId && (post.author as any)?.[0]?.id !== currentUserId && post.audience === "groups") {
         const { data: userMemberships } = await supabase
             .from('group_members')
             .select('group_id')
@@ -176,22 +242,34 @@ function extractMentionedUserIds(content: string): string[] {
 }
 
 export async function createPost(
-    content: string, 
-    image?: string, 
-    gifUrl?: string, 
-    audience: "public" | "groups" = "public", 
-    groupIds: string[] = []
+    content: string,
+    image?: string,
+    gifUrl?: string,
+    audience: "public" | "groups" = "public",
+    groupIds: string[] = [],
+    postType: string = "discussion",
+    pollOptionTexts: string[] = [],
+    pollEndsAt?: string
 ) {
     const session = await auth();
     if (!session?.user?.email) throw new Error("Not authenticated");
 
-    const { data: user, error: uError } = await supabase
-        .from('User')
-        .select('id')
-        .eq('email', session.user.email)
-        .single();
+    // Validate poll requirements
+    if (postType === "poll" && pollOptionTexts.length < 2) {
+        throw new Error("Polls require at least 2 options");
+    }
 
-    if (uError || !user) throw new Error("User not found");
+    let userId = (session.user as any)?.id;
+    if (!userId) {
+        const { data: user, error: uError } = await supabase
+            .from('User')
+            .select('id')
+            .eq('email', session.user.email)
+            .single();
+
+        if (uError || !user) throw new Error("User not found");
+        userId = user.id;
+    }
 
     const { data: post, error } = await supabase
         .from('Post')
@@ -199,11 +277,13 @@ export async function createPost(
             content,
             image,
             gif_url: gifUrl || null,
-            authorId: user.id,
+            authorId: userId,
             audience: audience || 'public',
+            post_type: postType || 'discussion',
+            poll_ends_at: postType === 'poll' && pollEndsAt ? pollEndsAt : null,
             updatedAt: new Date().toISOString()
         })
-        .select()
+        .select(POST_SELECT)
         .single();
 
     if (error) throw new Error(error.message);
@@ -222,8 +302,25 @@ export async function createPost(
         }
     }
 
-    // Notify users about the new post in-app
-    await notifyAllUsers(
+    // If poll, save poll options
+    if (postType === "poll" && pollOptionTexts.length >= 2) {
+        const optionRows = pollOptionTexts.map((text) => ({
+            post_id: post.id,
+            option_text: text.trim(),
+        }));
+        const { error: poError } = await supabase
+            .from('poll_options')
+            .insert(optionRows);
+        if (poError) {
+            console.error("[createPost] Error saving poll_options:", poError.message);
+        }
+    }
+
+    // Return the mapped post immediately for instant feed insertion
+    const mapped = mapPost(post, userId);
+
+    // Notify users in background (fire-and-forget, non-blocking)
+    notifyAllUsers(
         "post",
         JSON.stringify({
             message: `${session.user.name || "Someone"} shared a new post: "${content.substring(0, 45)}..."`,
@@ -231,12 +328,12 @@ export async function createPost(
             link: `/post/${post.id}`,
             actorName: session.user.name
         })
-    );
+    ).catch((err) => console.error("[CREATE_POST_NOTIFY_ERROR]", err));
 
     // Notify mentioned users (excluding author, deduplicated)
     const mentionedIds = extractMentionedUserIds(content);
     for (const mentionedId of mentionedIds) {
-        if (mentionedId !== user.id) {
+        if (mentionedId !== userId) {
             try {
                 await createNotification(
                     mentionedId,
@@ -246,9 +343,9 @@ export async function createPost(
                         postId: post.id,
                         link: `/post/${post.id}`,
                         actorName: session.user.name,
-                        actorId: user.id
+                        actorId: userId
                     }),
-                    user.id
+                    userId
                 );
             } catch (mErr) {
                 console.error("[CREATE_POST_MENTION_ERROR]", mErr, "for user", mentionedId);
@@ -257,7 +354,7 @@ export async function createPost(
     }
 
     revalidatePath("/");
-    return post;
+    return mapped;
 }
 
 export async function deletePost(id: string) {
@@ -701,4 +798,109 @@ export async function getPostsByHashtag(
         posts: page.map((post: any) => mapPost(post, currentUserId)),
         hasMore,
     };
+}
+
+// ---------------------------------------------------------------------------
+// Poll Voting
+// ---------------------------------------------------------------------------
+
+export async function votePoll(optionId: string) {
+    const session = await auth();
+    if (!session?.user?.email) throw new Error("Not authenticated");
+
+    let userId = (session.user as any)?.id;
+    if (!userId) {
+        const { data: user } = await supabase
+            .from('User')
+            .select('id')
+            .eq('email', session.user.email)
+            .single();
+        if (!user) throw new Error("User not found");
+        userId = user.id;
+    }
+
+    // Get the option and its post to check poll validity
+    const { data: option, error: optError } = await supabase
+        .from('poll_options')
+        .select('id, post_id')
+        .eq('id', optionId)
+        .single();
+
+    if (optError || !option) throw new Error("Poll option not found");
+
+    // Check if poll has ended and is a poll post
+    const { data: post, error: postError } = await supabase
+        .from('Post')
+        .select('poll_ends_at, post_type')
+        .eq('id', option.post_id)
+        .single();
+
+    if (postError || !post) throw new Error("Post not found");
+    if (post.post_type !== 'poll') throw new Error("Post is not a poll");
+
+    if (post.poll_ends_at && new Date(post.poll_ends_at) < new Date()) {
+        throw new Error("Poll has ended");
+    }
+
+    // Check if user already voted on this poll (enforces one vote per user per poll)
+    const { data: existingVote } = await supabase
+        .from('poll_votes')
+        .select('id')
+        .eq('post_id', option.post_id)
+        .eq('user_id', userId)
+        .maybeSingle();
+
+    if (existingVote) {
+        throw new Error("You have already voted on this poll");
+    }
+
+    // Cast the vote using exact schema: post_id, option_id, user_id
+    const { error: voteError } = await supabase
+        .from('poll_votes')
+        .insert({
+            post_id: option.post_id,
+            option_id: optionId,
+            user_id: userId,
+        });
+
+    if (voteError) throw new Error(voteError.message);
+
+    revalidatePath("/");
+    revalidatePath(`/post/${option.post_id}`);
+
+    // Return updated poll results
+    return getPollResults(option.post_id);
+}
+
+export async function getPollResults(postId: string) {
+    const session = await auth();
+    let currentUserId = (session?.user as any)?.id;
+
+    if (!currentUserId && session?.user?.email) {
+        const { data: dbUser } = await supabase
+            .from('User')
+            .select('id')
+            .eq('email', session.user.email)
+            .single();
+        if (dbUser) currentUserId = dbUser.id;
+    }
+
+    const { data: options, error } = await supabase
+        .from('poll_options')
+        .select('id, option_text, poll_votes(id, user_id, option_id)')
+        .eq('post_id', postId);
+
+    if (error) throw new Error(error.message);
+
+    return (options || []).map((opt: any) => {
+        const votes = Array.isArray(opt.poll_votes) ? opt.poll_votes : [];
+        return {
+            id: opt.id,
+            optionText: opt.option_text,
+            voteCount: votes.length,
+            hasVoted: currentUserId
+                ? votes.some((v: any) => v.user_id === currentUserId)
+                : false,
+        };
+    });
 }

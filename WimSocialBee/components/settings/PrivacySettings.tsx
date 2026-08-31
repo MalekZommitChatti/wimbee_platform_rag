@@ -1,22 +1,22 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { 
-    Eye, 
-    Lock, 
-    Globe, 
-    Users, 
-    UserX, 
-    CheckCircle2, 
-    AlertCircle, 
-    Loader2, 
-    Search, 
-    Phone, 
-    Mail, 
-    AtSign, 
-    Activity, 
-    Clock, 
-    ShieldCheck 
+import {
+    Eye,
+    Lock,
+    Globe,
+    Users,
+    UserX,
+    CheckCircle2,
+    AlertCircle,
+    Loader2,
+    Search,
+    Phone,
+    Mail,
+    AtSign,
+    Activity,
+    Clock,
+    ShieldCheck
 } from "lucide-react";
 import { getPrivacySettings, updatePrivacySettings, PrivacySettings as PrivacySettingsType } from "@/actions/settings";
 import { FeedbackMessage } from "@/components/ui/Feedback";
@@ -88,9 +88,8 @@ export default function PrivacySettings() {
         <form onSubmit={handleSave} className="space-y-8 max-w-3xl">
             {feedback && (
                 <FeedbackMessage
-                    type={feedback.type}
                     message={feedback.message}
-                    onClose={() => setFeedback(null)}
+                    onDismiss={() => setFeedback(null)}
                 />
             )}
 

@@ -21,7 +21,7 @@ export interface GroupItem {
         avatar: string;
         jobTitle: string;
         role: string;
-        added_at: string;
+        created_at?: string;
     }[];
 }
 
@@ -108,30 +108,73 @@ export async function getGroupById(groupId: string): Promise<GroupItem | null> {
             .eq('id', groupId)
             .single();
 
-        if (error || !group) return null;
+        if (error || !group) {
+            console.error("[getGroupById] Group query error:", error?.message);
+            return null;
+        }
 
-        // Fetch members with User details
-        const { data: members, error: mError } = await supabase
+        // Step 1: Fetch memberships from group_members
+        const { data: memberships, error: membershipError } = await supabase
             .from('group_members')
-            .select(`
-                id,
-                user_id,
-                added_at,
-                user:User(id, name, email, image, jobTitle, role)
-            `)
+            .select('id, user_id, added_by, created_at')
             .eq('group_id', groupId)
-            .order('added_at', { ascending: false });
+            .order('created_at', { ascending: false });
 
-        const mappedMembers = (members || []).map((m: any) => ({
-            id: m.id,
-            user_id: m.user_id,
-            name: m.user?.name || "Unknown",
-            email: m.user?.email || "",
-            avatar: m.user?.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${m.user?.email || m.user_id}`,
-            jobTitle: m.user?.jobTitle || "Team Member",
-            role: m.user?.role || "user",
-            added_at: m.added_at,
-        }));
+        console.log("[getGroupById] groupId:", groupId, "memberships count:", memberships?.length, "error:", membershipError?.message);
+
+        if (membershipError) {
+            console.error("[getGroupById] Memberships error:", membershipError.message);
+        }
+
+        const memberRows = memberships || [];
+
+        if (memberRows.length === 0) {
+            return {
+                id: group.id,
+                name: group.name,
+                description: group.description,
+                color: group.color || '#3b82f6',
+                created_by: group.created_by,
+                created_at: group.created_at,
+                updated_at: group.updated_at,
+                member_count: 0,
+                members: [],
+            };
+        }
+
+        // Step 2: Batch fetch corresponding users from User table
+        const userIds = memberRows.map((m: any) => m.user_id).filter(Boolean);
+        const usersById = new Map<string, any>();
+
+        if (userIds.length > 0) {
+            const { data: users, error: usersError } = await supabase
+                .from('User')
+                .select('id, name, email, image, jobTitle, role')
+                .in('id', userIds);
+
+            if (usersError) {
+                console.error("[getGroupById] Users batch query error:", usersError.message);
+            }
+
+            if (users) {
+                users.forEach((u: any) => usersById.set(u.id, u));
+            }
+        }
+
+        // Map every membership row — membership never disappears even if User profile lookup is incomplete
+        const mappedMembers = memberRows.map((member: any) => {
+            const user = usersById.get(member.user_id);
+            return {
+                id: member.id,
+                user_id: member.user_id,
+                name: user?.name || "Unknown Member",
+                email: user?.email || "",
+                avatar: user?.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.email || member.user_id}`,
+                jobTitle: user?.jobTitle || "Team Member",
+                role: user?.role || "user",
+                created_at: member.created_at || new Date().toISOString(),
+            };
+        });
 
         return {
             id: group.id,
@@ -141,7 +184,7 @@ export async function getGroupById(groupId: string): Promise<GroupItem | null> {
             created_by: group.created_by,
             created_at: group.created_at,
             updated_at: group.updated_at,
-            member_count: mappedMembers.length,
+            member_count: memberRows.length,
             members: mappedMembers,
         };
     } catch (err) {
@@ -157,13 +200,19 @@ export async function getUserGroups(userId?: string): Promise<{ id: string; name
         if (!targetUserId) {
             const session = await auth();
             if (!session?.user?.email) return [];
-            const { data: user } = await supabase
-                .from('User')
-                .select('id')
-                .eq('email', session.user.email)
-                .single();
-            if (!user) return [];
-            targetUserId = user.id;
+
+            // Prefer the id embedded in the session (avoids an extra DB round-trip)
+            targetUserId = (session.user as any)?.id;
+
+            if (!targetUserId) {
+                const { data: user } = await supabase
+                    .from('User')
+                    .select('id')
+                    .eq('email', session.user.email)
+                    .single();
+                if (!user) return [];
+                targetUserId = user.id;
+            }
         }
 
         const { data: memberships, error } = await supabase
@@ -269,7 +318,6 @@ export async function addGroupMember(groupId: string, userId: string) {
         .insert({
             group_id: groupId,
             user_id: userId,
-            added_at: new Date().toISOString(),
         })
         .select()
         .single();

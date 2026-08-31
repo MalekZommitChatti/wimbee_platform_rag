@@ -24,14 +24,12 @@ interface HashtagTextProps {
 /**
  * Structured mention: @[Display Name](user:uuid) or @[Display Name](id:uuid)
  */
-const STRUCTURED_MENTION_RE = /@\[([^\]]+)\]\((?:user:|id:)([^)]+)\)/g;
+const STRUCTURED_MENTION_RE = /@\[([^\]]+)\]\((?:user:|id:)?([^)]+)\)/g;
 
 /**
- * Plain mention fallback: @Word or @Multi Word (stops at punctuation).
- * Captured as group 2 after an optional whitespace/start-of-string guard.
+ * Plain mention fallback: @Word or @First Last (safe, non-backtracking).
  */
-const PLAIN_MENTION_RE =
-    /(^|\s)(@[A-Za-z0-9][A-Za-z0-9._-]*(?:\s+[A-Za-z0-9][A-Za-z0-9._-]*)*)/g;
+const PLAIN_MENTION_RE = /(^|\s)(@[A-Za-z0-9_.-]+(?:\s[A-Za-z0-9_.-]+)?)/g;
 
 /**
  * Hashtag: #Letter followed by letters/digits/underscores.

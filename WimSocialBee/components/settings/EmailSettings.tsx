@@ -1,19 +1,19 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { 
-    Mail, 
-    MessageCircle, 
-    ThumbsUp, 
-    AtSign, 
-    UserPlus, 
-    Megaphone, 
-    Sparkles, 
-    Bot, 
-    ShieldAlert, 
-    Calendar, 
-    Loader2, 
-    CheckCircle2 
+import {
+    Mail,
+    MessageCircle,
+    ThumbsUp,
+    AtSign,
+    UserPlus,
+    Megaphone,
+    Sparkles,
+    Bot,
+    ShieldAlert,
+    Calendar,
+    Loader2,
+    CheckCircle2
 } from "lucide-react";
 import { getEmailSettings, updateEmailSettings, EmailSettings as EmailSettingsType } from "@/actions/settings";
 import { FeedbackMessage } from "@/components/ui/Feedback";
@@ -84,9 +84,8 @@ export default function EmailSettings() {
         <form onSubmit={handleSave} className="space-y-8 max-w-3xl">
             {feedback && (
                 <FeedbackMessage
-                    type={feedback.type}
                     message={feedback.message}
-                    onClose={() => setFeedback(null)}
+                    onDismiss={() => setFeedback(null)}
                 />
             )}
 

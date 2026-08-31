@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from "react";
-import { Image as ImageIcon, Link as LinkIcon, Smile, Send, Sparkles, X, Loader2, Users, Globe, Check } from "lucide-react";
+import { Image as ImageIcon, Link as LinkIcon, Smile, Send, Sparkles, X, Loader2, Users, Globe, Check, Plus, Trash2, Calendar, MessageSquare, HelpCircle, BarChart3, PartyPopper, Lightbulb, Trophy } from "lucide-react";
 import { aiService } from "@/services/AIService";
 import { useAuth } from "@/contexts/AuthContext";
 import { uploadPostImage } from "@/actions/upload";
 import { getUserGroups } from "@/actions/group";
+import type { PostType } from "@/types/types";
 
 import {
     MentionInput,
@@ -14,10 +15,19 @@ import {
 import { GifPicker } from "@/components/ui/GifPicker";
 import { EmojiPicker } from "@/components/ui/EmojiPicker";
 
+const POST_TYPES: { value: PostType; label: string; icon: any; color: string }[] = [
+    { value: "discussion", label: "Discussion", icon: MessageSquare, color: "text-blue-500" },
+    { value: "question", label: "Question", icon: HelpCircle, color: "text-purple-500" },
+    { value: "poll", label: "Poll", icon: BarChart3, color: "text-indigo-500" },
+    { value: "celebration", label: "Celebration", icon: PartyPopper, color: "text-amber-500" },
+    { value: "idea", label: "Idea", icon: Lightbulb, color: "text-cyan-500" },
+    { value: "achievement", label: "Achievement", icon: Trophy, color: "text-green-500" },
+];
+
 export function CreatePost({ 
     onPostCreated 
 }: { 
-    onPostCreated: (content: string, image?: string, gifUrl?: string, audience?: "public" | "groups", groupIds?: string[]) => Promise<void> | void 
+    onPostCreated: (content: string, image?: string, gifUrl?: string, audience?: "public" | "groups", groupIds?: string[], postType?: PostType, pollOptions?: string[], pollEndsAt?: string) => Promise<void> | void 
 }) {
     const { currentUser } = useAuth();
     const [content, setContent] = useState("");
@@ -26,6 +36,13 @@ export function CreatePost({
     const [linkUrl, setLinkUrl] = useState("");
     const [isGenerating, setIsGenerating] = useState(false);
     const [isPosting, setIsPosting] = useState(false);
+
+    // Post Type
+    const [postType, setPostType] = useState<PostType>("discussion");
+
+    // Poll States
+    const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
+    const [pollEndsAt, setPollEndsAt] = useState("");
 
     // Group Audience States
     const [audience, setAudience] = useState<"public" | "groups">("public");
@@ -67,7 +84,11 @@ export function CreatePost({
     };
 
     const handlePost = async () => {
-        if (!content.trim() && !selectedFile && !gifUrl) return;
+        const isPoll = postType === "poll";
+        const validPollOptions = pollOptions.map(o => o.trim()).filter(Boolean);
+
+        if (!content.trim() && !selectedFile && !gifUrl && !isPoll) return;
+        if (isPoll && validPollOptions.length < 2) return;
 
         setIsPosting(true);
         let imageUrl = undefined;
@@ -96,7 +117,10 @@ export function CreatePost({
                 imageUrl, 
                 gifUrl || undefined,
                 audience,
-                audience === "groups" ? selectedGroupIds : []
+                audience === "groups" ? selectedGroupIds : [],
+                postType,
+                isPoll ? validPollOptions : [],
+                isPoll && pollEndsAt ? new Date(pollEndsAt).toISOString() : undefined
             );
 
             // 3. Reset states
@@ -113,6 +137,9 @@ export function CreatePost({
             setAudience("public");
             setSelectedGroupIds([]);
             setShowGroupSelector(false);
+            setPostType("discussion");
+            setPollOptions(["", ""]);
+            setPollEndsAt("");
         } catch (error) {
             console.error("Failed to create post:", error);
         } finally {
@@ -168,6 +195,29 @@ export function CreatePost({
         setShowEmojiPicker(false);
     };
 
+    // Poll helpers
+    const addPollOption = () => {
+        if (pollOptions.length < 10) {
+            setPollOptions([...pollOptions, ""]);
+        }
+    };
+
+    const removePollOption = (index: number) => {
+        if (pollOptions.length > 2) {
+            setPollOptions(pollOptions.filter((_, i) => i !== index));
+        }
+    };
+
+    const updatePollOption = (index: number, value: string) => {
+        setPollOptions(pollOptions.map((opt, i) => (i === index ? value : opt)));
+    };
+
+    const isPoll = postType === "poll";
+    const validPollOptions = pollOptions.map(o => o.trim()).filter(Boolean);
+    const canPost = isPoll
+        ? (content.trim() || true) && validPollOptions.length >= 2
+        : (content.trim() || selectedFile || gifUrl);
+
     return (
         <div className="mb-6 rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-sm">
             <div className="flex gap-2 sm:gap-4">
@@ -179,6 +229,32 @@ export function CreatePost({
                     />
                 </div>
                 <div className="flex-1">
+                    {/* Post Type Selector */}
+                    <div className="flex items-center gap-1 mb-2 flex-wrap">
+                        {POST_TYPES.map((pt) => {
+                            const Icon = pt.icon;
+                            const isActive = postType === pt.value;
+                            return (
+                                <button
+                                    key={pt.value}
+                                    type="button"
+                                    onClick={() => setPostType(pt.value)}
+                                    className={`
+                                        inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold transition-all
+                                        ${isActive
+                                            ? `bg-secondary border border-primary/30 ${pt.color} shadow-sm`
+                                            : "text-muted-foreground hover:bg-secondary/80 border border-transparent hover:border-border"
+                                        }
+                                    `}
+                                    title={pt.label}
+                                >
+                                    <Icon className="h-3 w-3" />
+                                    <span className="hidden sm:inline">{pt.label}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+
                     {/* Audience Selector */}
                     <div className="relative mb-2 inline-block">
                         <button
@@ -268,9 +344,83 @@ export function CreatePost({
                         value={content}
                         onChange={setContent}
                         onMentionsChange={setMentions}
-                        placeholder={`What's on your mind, ${currentUser?.name?.split(" ")[0] || "User"}? (type @ to mention)`}
+                        placeholder={
+                            isPoll
+                                ? "Ask your poll question..."
+                                : `What's on your mind, ${currentUser?.name?.split(" ")[0] || "User"}? (type @ to mention)`
+                        }
                         className="w-full resize-none rounded-xl bg-secondary/30 p-3 text-foreground placeholder-muted-foreground outline-none transition-all focus:bg-secondary/50 focus:ring-2 focus:ring-primary/20"
                     />
+
+                    {/* Poll Options Builder */}
+                    {isPoll && (
+                        <div className="mt-3 space-y-2 animate-in fade-in slide-in-from-top-2">
+                            <p className="text-xs font-semibold text-muted-foreground">Poll Options</p>
+                            {pollOptions.map((opt, idx) => (
+                                <div key={idx} className="flex items-center gap-2">
+                                    <div className="flex items-center justify-center h-5 w-5 rounded-full border border-border bg-secondary/50 text-[10px] font-bold text-muted-foreground shrink-0">
+                                        {idx + 1}
+                                    </div>
+                                    <input
+                                        type="text"
+                                        value={opt}
+                                        onChange={(e) => updatePollOption(idx, e.target.value)}
+                                        placeholder={`Option ${idx + 1}`}
+                                        className="flex-1 rounded-lg border border-border bg-secondary/30 px-3 py-2 text-sm text-foreground placeholder-muted-foreground focus:border-primary/40 focus:outline-none focus:ring-1 focus:ring-primary/20 transition-all"
+                                    />
+                                    {pollOptions.length > 2 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => removePollOption(idx)}
+                                            className="rounded-lg p-1.5 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors"
+                                            title="Remove option"
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                            ))}
+                            {pollOptions.length < 10 && (
+                                <button
+                                    type="button"
+                                    onClick={addPollOption}
+                                    className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80 transition-colors px-1 py-0.5"
+                                >
+                                    <Plus className="h-3 w-3" />
+                                    Add option
+                                </button>
+                            )}
+
+                            {/* Poll End Date */}
+                            <div className="flex items-center gap-2 mt-1">
+                                <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                                <input
+                                    type="datetime-local"
+                                    value={pollEndsAt}
+                                    onChange={(e) => setPollEndsAt(e.target.value)}
+                                    className="rounded-lg border border-border bg-secondary/30 px-2 py-1.5 text-xs text-foreground focus:border-primary/40 focus:outline-none focus:ring-1 focus:ring-primary/20 transition-all"
+                                    min={new Date().toISOString().slice(0, 16)}
+                                />
+                                <span className="text-[11px] text-muted-foreground">(optional end date)</span>
+                                {pollEndsAt && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setPollEndsAt("")}
+                                        className="text-muted-foreground hover:text-foreground"
+                                    >
+                                        <X className="h-3 w-3" />
+                                    </button>
+                                )}
+                            </div>
+
+                            {/* Validation hint */}
+                            {validPollOptions.length < 2 && (
+                                <p className="text-[11px] text-amber-500 flex items-center gap-1">
+                                    ⚠ At least 2 options required
+                                </p>
+                            )}
+                        </div>
+                    )}
 
                     {(imagePreview || gifPreview) && (
                         <div className="relative mt-3 group">
@@ -445,8 +595,7 @@ export function CreatePost({
                             )}
                             <button
                                 onClick={handlePost}
-                                //disabled={(!content.trim() && !selectedFile) || isPosting}
-                                disabled={(!content.trim() && !selectedFile && !gifUrl) || isPosting}
+                                disabled={!canPost || isPosting}
                                 className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition-all hover:bg-blue-700 hover:shadow-primary/40 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {isPosting ? (

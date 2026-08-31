@@ -1,32 +1,32 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { 
-    Users, 
-    Plus, 
-    Search, 
-    Trash2, 
-    Edit2, 
-    UserPlus, 
-    UserMinus, 
-    X, 
-    Loader2, 
-    Shield, 
-    AlertCircle, 
-    CheckCircle2, 
+import { useEffect, useState, useTransition, useRef } from "react";
+import {
+    Users,
+    Plus,
+    Search,
+    Trash2,
+    Edit2,
+    UserPlus,
+    UserMinus,
+    X,
+    Loader2,
+    Shield,
+    AlertCircle,
+    CheckCircle2,
     FolderKanban,
     RefreshCw
 } from "lucide-react";
-import { 
-    getGroups, 
-    getGroupById, 
-    createGroup, 
-    updateGroup, 
-    deleteGroup, 
-    addGroupMember, 
-    removeGroupMember, 
+import {
+    getGroups,
+    getGroupById,
+    createGroup,
+    updateGroup,
+    deleteGroup,
+    addGroupMember,
+    removeGroupMember,
     searchUsersForGroup,
-    GroupItem 
+    GroupItem
 } from "@/actions/group";
 import { ConfirmationDialog, FeedbackMessage } from "@/components/ui/Feedback";
 
@@ -69,6 +69,8 @@ export function GroupManagement() {
     const [isMemberActionLoading, setIsMemberActionLoading] = useState<string | null>(null);
 
     const [isPending, startTransition] = useTransition();
+    // Debounce timer ref for user search
+    const userSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     useEffect(() => {
         loadGroups();
@@ -167,21 +169,27 @@ export function GroupManagement() {
         }
     };
 
-    const handleSearchUsers = async (query: string) => {
+    const handleSearchUsers = (query: string) => {
         setUserSearchQuery(query);
         if (!query.trim()) {
             setSearchResults([]);
+            // Cancel any pending search
+            if (userSearchTimerRef.current) clearTimeout(userSearchTimerRef.current);
             return;
         }
-        setIsSearchingUsers(true);
-        try {
-            const results = await searchUsersForGroup(query, selectedGroupForMembers?.id);
-            setSearchResults(results);
-        } catch (err) {
-            console.error("Failed to search users:", err);
-        } finally {
-            setIsSearchingUsers(false);
-        }
+        // Debounce: cancel previous timer and start a new one
+        if (userSearchTimerRef.current) clearTimeout(userSearchTimerRef.current);
+        userSearchTimerRef.current = setTimeout(async () => {
+            setIsSearchingUsers(true);
+            try {
+                const results = await searchUsersForGroup(query, selectedGroupForMembers?.id);
+                setSearchResults(results);
+            } catch (err) {
+                console.error("Failed to search users:", err);
+            } finally {
+                setIsSearchingUsers(false);
+            }
+        }, 300);
     };
 
     const handleAddMember = async (userId: string) => {
@@ -252,9 +260,8 @@ export function GroupManagement() {
             {/* Feedback message banner */}
             {feedback && (
                 <FeedbackMessage
-                    type={feedback.type}
                     message={feedback.message}
-                    onClose={() => setFeedback(null)}
+                    onDismiss={() => setFeedback(null)}
                 />
             )}
 
@@ -311,8 +318,8 @@ export function GroupManagement() {
                         {searchQuery ? "No matching groups found" : "No groups created yet"}
                     </h3>
                     <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-                        {searchQuery 
-                            ? "Try refining your search keyword or clear the search input." 
+                        {searchQuery
+                            ? "Try refining your search keyword or clear the search input."
                             : "Create your first group to start segmenting posts and announcements for specific audiences."}
                     </p>
                     {!searchQuery && (
@@ -440,9 +447,8 @@ export function GroupManagement() {
                                             key={c}
                                             type="button"
                                             onClick={() => setFormColor(c)}
-                                            className={`w-7 h-7 rounded-full transition-transform ${
-                                                formColor === c ? 'ring-2 ring-offset-2 ring-primary scale-110' : 'hover:scale-105'
-                                            }`}
+                                            className={`w-7 h-7 rounded-full transition-transform ${formColor === c ? 'ring-2 ring-offset-2 ring-primary scale-110' : 'hover:scale-105'
+                                                }`}
                                             style={{ backgroundColor: c }}
                                         />
                                     ))}
@@ -460,10 +466,14 @@ export function GroupManagement() {
                                 <button
                                     type="submit"
                                     disabled={isSubmittingForm || !formName.trim()}
-                                    className="flex items-center gap-2 px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 disabled:opacity-40 transition-all shadow-xs"
+                                    className="flex items-center gap-2 px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 transition-all shadow-xs"
                                 >
                                     {isSubmittingForm && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                                    <span>{editingGroup ? "Save Changes" : "Create Group"}</span>
+                                    <span>
+                                        {isSubmittingForm
+                                            ? (editingGroup ? "Updating..." : "Creating...")
+                                            : (editingGroup ? "Save Changes" : "Create Group")}
+                                    </span>
                                 </button>
                             </div>
                         </form>
@@ -550,14 +560,19 @@ export function GroupManagement() {
                                                 <button
                                                     onClick={() => handleAddMember(user.id)}
                                                     disabled={isMemberActionLoading === user.id}
-                                                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 disabled:opacity-40 transition-all"
+                                                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 disabled:opacity-50 transition-all"
                                                 >
                                                     {isMemberActionLoading === user.id ? (
-                                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                                        <>
+                                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                                            <span>Adding...</span>
+                                                        </>
                                                     ) : (
-                                                        <UserPlus className="h-3 w-3" />
+                                                        <>
+                                                            <UserPlus className="h-3 w-3" />
+                                                            <span>Add</span>
+                                                        </>
                                                     )}
-                                                    <span>Add</span>
                                                 </button>
                                             )}
                                         </div>
@@ -610,11 +625,14 @@ export function GroupManagement() {
                                             <button
                                                 onClick={() => handleRemoveMember(member.user_id)}
                                                 disabled={isMemberActionLoading === member.user_id}
-                                                className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-40"
+                                                className="flex items-center gap-1 p-1.5 px-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50 text-xs"
                                                 title="Remove user from group"
                                             >
                                                 {isMemberActionLoading === member.user_id ? (
-                                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                    <>
+                                                        <Loader2 className="h-3.5 w-3.5 animate-spin text-destructive" />
+                                                        <span className="text-[11px] text-destructive">Removing...</span>
+                                                    </>
                                                 ) : (
                                                     <UserMinus className="h-3.5 w-3.5" />
                                                 )}

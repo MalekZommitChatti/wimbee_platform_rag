@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, memo } from "react";
 import {
     ThumbsUp,
     MessageCircle,
@@ -30,6 +30,9 @@ import { HashtagText } from "@/components/hashtags/HashtagText";
 import { MentionInput, serializeMentions, type Mention } from "@/components/mentions/MentionInput";
 import { GifPicker } from "@/components/ui/GifPicker";
 import { EmojiPicker } from "@/components/ui/EmojiPicker";
+import { PollWidget } from "@/components/feed/PollWidget";
+import { getPostTypeConfig } from "@/components/feed/post-type-config";
+import type { PostType, PollOption } from "@/types/types";
 
 interface PostProps {
     id: string;
@@ -48,24 +51,30 @@ interface PostProps {
     gifUrl?: string;
     audience?: "public" | "groups";
     groups?: { id: string; name: string; color: string }[];
+    postType?: PostType;
+    pollOptions?: PollOption[];
+    pollEndsAt?: string;
     onDelete?: (id: string) => void;
     onUpdate?: (id: string, content: string) => void;
 }
 
-export function PostCard({ 
-    id, 
-    author, 
-    content, 
-    timestamp, 
-    likes: initialLikes, 
-    hasLiked: initialHasLiked, 
-    comments: initialCommentsCount, 
-    image, 
-    gifUrl, 
-    audience, 
-    groups, 
-    onDelete, 
-    onUpdate 
+export const PostCard = memo(function PostCard({
+    id,
+    author,
+    content,
+    timestamp,
+    likes: initialLikes,
+    hasLiked: initialHasLiked,
+    comments: initialCommentsCount,
+    image,
+    gifUrl,
+    audience,
+    groups,
+    postType,
+    pollOptions,
+    pollEndsAt,
+    onDelete,
+    onUpdate
 }: PostProps) {
     const router = useRouter();
     const { currentUser } = useAuth();
@@ -95,6 +104,8 @@ export function PostCard({
     const [feedback, setFeedback] = useState<string | null>(null);
     const shareRef = useRef<HTMLDivElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
+
+    const typeConfig = getPostTypeConfig(postType);
 
     const {
         comments: postComments,
@@ -146,7 +157,12 @@ export function PostCard({
         };
     }, []);
 
+    const isLikingRef = useRef(false);
+
     const handleLike = async () => {
+        if (isLikingRef.current) return;
+        isLikingRef.current = true;
+
         const newIsLiked = !isLiked;
         setIsLiked(newIsLiked);
         setLikeCount(prev => newIsLiked ? prev + 1 : prev - 1);
@@ -158,6 +174,8 @@ export function PostCard({
             // Rollback on error
             setIsLiked(!newIsLiked);
             setLikeCount(prev => !newIsLiked ? prev + 1 : prev - 1);
+        } finally {
+            isLikingRef.current = false;
         }
     };
 
@@ -245,8 +263,8 @@ export function PostCard({
     const submitComment = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!commentText.trim() && !commentGifUrl) return;
-
         const serialized = serializeMentions(commentText, commentMentions);
+        const originalText = commentText;
         const originalGif = commentGifUrl;
         setCommentText("");
         setCommentMentions([]);
@@ -282,153 +300,178 @@ export function PostCard({
     return (
         <div
             onClick={handleCardClick}
-            className="mb-4 rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-sm transition-all hover:shadow-md cursor-pointer select-text"
+            className={`mb-4 rounded-2xl border ${typeConfig ? typeConfig.cardBorder : "border-border hover:border-border/80"} bg-card shadow-sm transition-all hover:shadow-md cursor-pointer select-text overflow-hidden`}
         >
-            {feedback && <div className="mb-3"><FeedbackMessage message={feedback} onDismiss={() => setFeedback(null)} /></div>}
-            <div className="mb-4 flex items-start justify-between">
-                <div className="flex gap-3 items-center flex-1 min-w-0">
-                    <Link
-                        href={profileHref}
-                        onClick={(e) => e.stopPropagation()}
-                        className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-border bg-secondary transition-opacity hover:opacity-80"
-                        title={`View ${author.name}'s profile`}
-                    >
-                        <img
-                            src={author.avatar}
-                            alt={author.name}
-                            className="h-full w-full object-cover"
-                        />
-                    </Link>
-                    <div className="min-w-0">
+            {/* Top Post Type Header Bar */}
+            {typeConfig && (
+                <div className={`flex items-center justify-between px-4 py-2 text-[11px] font-bold uppercase tracking-wider border-b ${typeConfig.headerBg} ${typeConfig.headerBorder} ${typeConfig.headerText}`}>
+                    <div className="flex items-center gap-1.5">
+                        <typeConfig.icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{typeConfig.label}</span>
+                    </div>
+                </div>
+            )}
+
+            <div className="p-3.5 sm:p-4">
+                {feedback && <div className="mb-3"><FeedbackMessage message={feedback} onDismiss={() => setFeedback(null)} /></div>}
+                
+                {/* Author Section */}
+                <div className="mb-3.5 flex items-start justify-between gap-3">
+                    <div className="flex gap-3 items-center flex-1 min-w-0">
                         <Link
                             href={profileHref}
                             onClick={(e) => e.stopPropagation()}
-                            className="font-semibold text-foreground hover:text-primary transition-colors block truncate leading-tight"
+                            className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-border bg-secondary transition-opacity hover:opacity-85"
                             title={`View ${author.name}'s profile`}
                         >
-                            {author.name}
+                            <img
+                                src={author.avatar}
+                                alt={author.name}
+                                className="h-full w-full object-cover"
+                            />
                         </Link>
-                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                            <p className="text-xs text-muted-foreground">{author.role} • {timestamp}</p>
-                            {groups && groups.length > 0 && (
-                                <div className="flex items-center gap-1 flex-wrap">
-                                    {groups.map((g) => (
-                                        <span
-                                            key={g.id}
-                                            className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md text-[10px] font-semibold bg-secondary/80 text-foreground border border-border"
-                                            title={`Visible to ${g.name}`}
-                                        >
-                                            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: g.color || '#3b82f6' }} />
-                                            {g.name}
-                                        </span>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-
-                <div className="relative" ref={menuRef}>
-                    <button
-                        onClick={handleMenuClick}
-                        className="rounded-full p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                        title="Options"
-                    >
-                        <MoreHorizontal className="h-5 w-5" />
-                    </button>
-                    {isMenuOpen && (
-                        <div className="absolute right-0 top-full mt-1 w-44 rounded-xl border border-border bg-card p-1 shadow-lg ring-1 ring-black/5 animate-in fade-in zoom-in-95 duration-200 z-20">
+                        <div className="min-w-0 flex-1">
                             <Link
-                                href={`/post/${id}`}
-                                onClick={() => setIsMenuOpen(false)}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+                                href={profileHref}
+                                onClick={(e) => e.stopPropagation()}
+                                className="font-semibold text-foreground hover:text-primary transition-colors block truncate leading-tight text-sm sm:text-base"
+                                title={`View ${author.name}'s profile`}
                             >
-                                <ExternalLink className="h-4 w-4 text-muted-foreground" />
-                                View Post
+                                {author.name}
                             </Link>
-
-
-
-                            {isOwner && (
-                                <>
-                                    <button
-                                        onClick={handleEdit}
-                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
-                                    >
-                                        <Edit2 className="h-4 w-4 text-muted-foreground" />
-                                        Edit
-                                    </button>
-                                    <button
-                                        onClick={handleDelete}
-                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-red-500 transition-colors hover:bg-red-500/10"
-                                    >
-                                        <Trash2 className="h-4 w-4" />
-                                        Delete
-                                    </button>
-                                </>
-                            )}
+                            <div className="flex items-center gap-1.5 flex-wrap text-xs text-muted-foreground mt-0.5">
+                                <span className="truncate">{author.role}</span>
+                                <span>·</span>
+                                <span className="shrink-0">{timestamp}</span>
+                                {groups && groups.length > 0 && (
+                                    <div className="flex items-center gap-1 flex-wrap ml-0.5">
+                                        {groups.map((g) => (
+                                            <span
+                                                key={g.id}
+                                                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md text-[10px] font-semibold bg-secondary/80 text-foreground border border-border"
+                                                title={`Visible to ${g.name}`}
+                                            >
+                                                <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: g.color || '#3b82f6' }} />
+                                                {g.name}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         </div>
-                    )}
-                </div>
-            </div>
+                    </div>
 
-            {isEditing ? (
-                <div className="mb-4" onClick={(e) => e.stopPropagation()}>
-                    <MentionInput
-                        multiline
-                        rows={3}
-                        value={editContent}
-                        onChange={setEditContent}
-                        onMentionsChange={setEditMentions}
-                        className="w-full rounded-xl border border-border bg-background p-3 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                    <div className="mt-2 flex justify-end gap-2">
+                    <div className="relative" ref={menuRef}>
                         <button
-                            type="button"
-                            disabled={isSavingEdit}
-                            onClick={handleCancelEdit}
-                            className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                            onClick={handleMenuClick}
+                            className="rounded-full p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                            title="Options"
                         >
-                            Cancel
+                            <MoreHorizontal className="h-5 w-5" />
                         </button>
-                        <button
-                            type="button"
-                            disabled={isSavingEdit || !editContent.trim()}
-                            onClick={handleSaveEdit}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                        >
-                            {isSavingEdit ? (
-                                <>
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                    <span>Saving...</span>
-                                </>
-                            ) : (
-                                "Save"
-                            )}
-                        </button>
+                        {isMenuOpen && (
+                            <div className="absolute right-0 top-full mt-1 w-44 rounded-xl border border-border bg-card p-1 shadow-lg ring-1 ring-black/5 animate-in fade-in zoom-in-95 duration-200 z-20">
+                                <Link
+                                    href={`/post/${id}`}
+                                    onClick={() => setIsMenuOpen(false)}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+                                >
+                                    <ExternalLink className="h-4 w-4 text-muted-foreground" />
+                                    View Post
+                                </Link>
+
+                                {isOwner && (
+                                    <>
+                                        <button
+                                            onClick={handleEdit}
+                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-secondary"
+                                        >
+                                            <Edit2 className="h-4 w-4 text-muted-foreground" />
+                                            Edit
+                                        </button>
+                                        <button
+                                            onClick={handleDelete}
+                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-red-500 transition-colors hover:bg-red-500/10"
+                                        >
+                                            <Trash2 className="h-4 w-4" />
+                                            Delete
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+                        )}
                     </div>
                 </div>
-            ) : (
-                <HashtagText
-                    text={displayedContent}
-                    hashtagContext="post"
-                    className="mb-4 text-sm leading-relaxed text-foreground/90 whitespace-pre-line block"
-                />
-            )}
 
-            {image && (
-                <div className="mb-4 overflow-hidden rounded-xl border border-border">
-                    <img src={image} alt="Post content" className="h-full w-full object-cover" />
-                </div>
-            )}
+                {/* Content Section */}
+                {isEditing ? (
+                    <div className="mb-3.5" onClick={(e) => e.stopPropagation()}>
+                        <MentionInput
+                            multiline
+                            rows={3}
+                            value={editContent}
+                            onChange={setEditContent}
+                            onMentionsChange={setEditMentions}
+                            className="w-full rounded-xl border border-border bg-background p-3 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                        <div className="mt-2 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                disabled={isSavingEdit}
+                                onClick={handleCancelEdit}
+                                className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isSavingEdit || !editContent.trim()}
+                                onClick={handleSaveEdit}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                            >
+                                {isSavingEdit ? (
+                                    <>
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        <span>Saving...</span>
+                                    </>
+                                ) : (
+                                    "Save"
+                                )}
+                            </button>
+                        </div>
+                    </div>
+                ) : (
+                    <div className="mb-3.5">
+                        <HashtagText
+                            text={displayedContent}
+                            hashtagContext="post"
+                            className={`text-sm leading-relaxed whitespace-pre-line block ${
+                                typeConfig?.contentClass || "text-foreground/90"
+                            } ${postType === 'question' ? 'text-foreground font-medium' : ''}`}
+                        />
+                    </div>
+                )}
 
-            {/* GIF rendering */}
-            {gifUrl && (
-                <div className="mb-4 overflow-hidden rounded-xl border border-border">
-                    <img src={gifUrl} alt="Post GIF" className="h-full w-full object-cover" />
-                </div>
-            )}
-            {/* Actual GIF will be rendered in PostDetailView and Feed by mapping; to prevent confusion, no-op here. */}
+                {/* Type-Specific Content: Poll Widget */}
+                {postType === "poll" && pollOptions && pollOptions.length > 0 && (
+                    <div className="mb-3.5">
+                        <PollWidget postId={id} options={pollOptions} pollEndsAt={pollEndsAt} />
+                    </div>
+                )}
+
+                {/* Image */}
+                {image && (
+                    <div className="mb-3.5 overflow-hidden rounded-xl border border-border">
+                        <img src={image} alt="Post content" className="h-full w-full object-cover max-h-[500px]" />
+                    </div>
+                )}
+
+                {/* GIF */}
+                {gifUrl && (
+                    <div className="mb-3.5 overflow-hidden rounded-xl border border-border">
+                        <img src={gifUrl} alt="Post GIF" className="h-full w-full object-cover max-h-[500px]" />
+                    </div>
+                )}
 
             <div className="flex items-center justify-between border-t border-border pt-3 relative">
                 <button
@@ -585,40 +628,40 @@ export function PostCard({
                         </div>
                         <form onSubmit={submitComment} className="flex-1 relative">
                             {showCommentGifPicker && (
-                                                            <div className="mb-2 animate-in fade-in">
-                                                                <GifPicker
-                                                                    onSelect={(url) => {
-                                                                        setCommentGifUrl(url);
-                                                                        setShowCommentGifPicker(false);
-                                                                    }}
-                                                                    onClose={() => setShowCommentGifPicker(false)}
-                                                                />
-                                                            </div>
-                                                        )}
+                                <div className="mb-2 animate-in fade-in">
+                                    <GifPicker
+                                        onSelect={(url) => {
+                                            setCommentGifUrl(url);
+                                            setShowCommentGifPicker(false);
+                                        }}
+                                        onClose={() => setShowCommentGifPicker(false)}
+                                    />
+                                </div>
+                            )}
 
                             <MentionInput
-                               ref={commentInputRef}
-                               value={commentText}
-                               onChange={setCommentText}
-                               onMentionsChange={setCommentMentions}
-                               placeholder="Write a comment... (type @ to mention)"
-                               className="w-full rounded-2xl border border-border bg-background pl-4 pr-12 py-2.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-all"
-                           />
+                                ref={commentInputRef}
+                                value={commentText}
+                                onChange={setCommentText}
+                                onMentionsChange={setCommentMentions}
+                                placeholder="Write a comment... (type @ to mention)"
+                                className="w-full rounded-2xl border border-border bg-background pl-4 pr-12 py-2.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-all"
+                            />
 
-                           {showCommentEmojiPicker && (
-                               <div className="absolute bottom-full right-0 z-20 mb-2 w-full max-w-[300px] rounded-xl border border-border bg-card p-2 shadow-lg">
-                                   <EmojiPicker
-                                       onSelect={(emoji) => {
-                                           commentInputRef.current?.insertText(emoji);
-                                           setShowCommentEmojiPicker(false);
-                                       }}
-                                       onClose={() => setShowCommentEmojiPicker(false)}
-                                   />
-                               </div>
-                           )}
+                            {showCommentEmojiPicker && (
+                                <div className="absolute bottom-full right-0 z-20 mb-2 w-full max-w-[300px] rounded-xl border border-border bg-card p-2 shadow-lg">
+                                    <EmojiPicker
+                                        onSelect={(emoji) => {
+                                            commentInputRef.current?.insertText(emoji);
+                                            setShowCommentEmojiPicker(false);
+                                        }}
+                                        onClose={() => setShowCommentEmojiPicker(false)}
+                                    />
+                                </div>
+                            )}
 
-                           {commentGifUrl && (
-                               <div className="mt-2 mb-1 relative">
+                            {commentGifUrl && (
+                                <div className="mt-2 mb-1 relative">
                                     <div className="inline-block max-w-[240px] overflow-hidden rounded-xl border border-border">
                                         <img src={commentGifUrl} alt="GIF" className="h-auto w-full object-cover" />
                                     </div>
@@ -630,50 +673,51 @@ export function PostCard({
                                         <X className="h-3 w-3" />
                                     </button>
                                 </div>
-                           )}
+                            )}
 
-                           <div className="absolute right-1.5 top-1.5 flex items-center gap-2 z-10">
-                               <button
-                                   type="button"
-                                   onClick={() => {
-                                       setShowCommentEmojiPicker((current) => !current);
-                                       setShowCommentGifPicker(false);
-                                   }}
-                                   className="rounded-full p-1.5 text-muted-foreground hover:bg-secondary"
-                                   title="Add emoji"
-                               >
-                                   <Smile className="h-4 w-4" />
-                               </button>
-                               {!showCommentGifPicker && (
-                                   <button
-                                       type="button"
-                                       onClick={() => {
-                                           setShowCommentGifPicker(true);
-                                           setShowCommentEmojiPicker(false);
-                                       }}
-                                       className="rounded-full p-1.5 text-muted-foreground hover:bg-secondary"
-                                       title="Attach GIF"
-                                   >
-                                       <Sparkles className="h-4 w-4" />
-                                   </button>
-                               )}
+                            <div className="absolute right-1.5 top-1.5 flex items-center gap-2 z-10">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowCommentEmojiPicker((current) => !current);
+                                        setShowCommentGifPicker(false);
+                                    }}
+                                    className="rounded-full p-1.5 text-muted-foreground hover:bg-secondary"
+                                    title="Add emoji"
+                                >
+                                    <Smile className="h-4 w-4" />
+                                </button>
+                                {!showCommentGifPicker && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setShowCommentGifPicker(true);
+                                            setShowCommentEmojiPicker(false);
+                                        }}
+                                        className="rounded-full p-1.5 text-muted-foreground hover:bg-secondary"
+                                        title="Attach GIF"
+                                    >
+                                        <Sparkles className="h-4 w-4" />
+                                    </button>
+                                )}
 
-                               <button
-                                   type="submit"
-                                   disabled={(!commentText.trim() && !commentGifUrl) || isSubmittingComment}
-                                   className="rounded-xl bg-primary p-1.5 text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:bg-muted disabled:text-muted-foreground"
-                               >
-                                   {isSubmittingComment ? (
-                                       <Loader2 className="h-4 w-4 animate-spin" />
-                                   ) : (
-                                       <Send className="h-4 w-4" />
-                                   )}
-                               </button>
-                           </div>
-                       </form>
+                                <button
+                                    type="submit"
+                                    disabled={(!commentText.trim() && !commentGifUrl) || isSubmittingComment}
+                                    className="rounded-xl bg-primary p-1.5 text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 disabled:bg-muted disabled:text-muted-foreground"
+                                >
+                                    {isSubmittingComment ? (
+                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                        <Send className="h-4 w-4" />
+                                    )}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}
+            </div>
 
             {/* Post Delete Confirmation Dialog */}
             {isDeleteModalOpen && (
@@ -773,4 +817,4 @@ export function PostCard({
             )}
         </div>
     );
-}
+});

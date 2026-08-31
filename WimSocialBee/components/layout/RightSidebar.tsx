@@ -6,10 +6,6 @@ import { useEffect, useState, useRef } from "react";
 export function RightSidebar() {
     const [leaves, setLeaves] = useState<any[]>([]);
     const [loadingLeaves, setLoadingLeaves] = useState(true);
-    const [isLoadingMore, setIsLoadingMore] = useState(false);
-    const [hasMore, setHasMore] = useState(true);
-    const pageSize = 8;
-    const offsetRef = useRef(0);
     const seenKeysRef = useRef(new Set<string>());
 
     useEffect(() => {
@@ -22,8 +18,6 @@ export function RightSidebar() {
                 if (res.ok) {
                     const json = await res.json();
                     const data = (json && json.data) ? json.data : (Array.isArray(json) ? json : (json?.data || []));
-                    // store all leaves
-                    // dedupe and store seen keys
                     const allItems: any[] = [];
                     for (const item of data) {
                         const key = item?.id || item?.employee?.id || item?.employeeName || JSON.stringify(item);
@@ -33,56 +27,21 @@ export function RightSidebar() {
                         }
                     }
 
-                    // set initial page
-                    setLeaves(allItems.slice(0, pageSize));
-                    offsetRef.current = Math.min(pageSize, allItems.length);
-                    setHasMore(allItems.length > pageSize);
-                    // store full list in ref for paging
-                    (window as any).__allLeavesCache = allItems;
-                } else {
-                    setHasMore(false);
+                    setLeaves(allItems);
                 }
             } catch (err) {
                 console.error("Failed to fetch all leaves", err);
-                setHasMore(false);
             } finally {
-                setLoadingLeaves(false);
+                if (mounted) setLoadingLeaves(false);
             }
         };
 
         loadAll();
 
-        const onScroll = () => {
-            if (!hasMore || isLoadingMore) return;
-            const scrollPosition = window.innerHeight + window.scrollY;
-            const threshold = document.documentElement.scrollHeight - 400;
-            if (scrollPosition >= threshold) {
-                // load next page from in-memory cache
-                const allItems: any[] = (window as any).__allLeavesCache || [];
-                if (!allItems || allItems.length === 0) return;
-                setIsLoadingMore(true);
-                const start = offsetRef.current;
-                const next = allItems.slice(start, start + pageSize);
-                if (next.length > 0) {
-                    setLeaves((prev) => [...prev, ...next]);
-                    offsetRef.current += next.length;
-                    if (offsetRef.current >= allItems.length) {
-                        setHasMore(false);
-                    }
-                } else {
-                    setHasMore(false);
-                }
-                setIsLoadingMore(false);
-            }
-        };
-
-        window.addEventListener("scroll", onScroll, { passive: true });
-
         return () => {
             mounted = false;
-            window.removeEventListener("scroll", onScroll);
         };
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    }, []);
 
     return (
         <aside className="hidden xl:flex flex-col w-80 fixed right-0 top-16 bottom-0 overflow-y-auto p-4 border-l border-border bg-card/50 backdrop-blur-sm">
@@ -96,7 +55,19 @@ export function RightSidebar() {
                 </div>
                 <div className="space-y-3">
                     {loadingLeaves ? (
-                        <div className="text-xs text-muted-foreground italic">Loading...</div>
+                        // Skeleton cards — OrangeHRM loads in parallel, page is not blocked
+                        <div className="space-y-3">
+                            {[0, 1, 2].map((i) => (
+                                <div key={i} className="flex items-center gap-3 p-3 rounded-lg border border-border bg-card animate-pulse">
+                                    <div className="h-10 w-10 flex-shrink-0 rounded-full bg-muted" />
+                                    <div className="flex-1 space-y-1.5">
+                                        <div className="h-3 w-24 rounded bg-muted" />
+                                        <div className="h-2.5 w-16 rounded bg-muted/70" />
+                                    </div>
+                                    <div className="h-5 w-14 rounded-full bg-muted/60" />
+                                </div>
+                            ))}
+                        </div>
                     ) : leaves.length > 0 ? (
                         <div className="space-y-3 pr-2">
                             {leaves.map((leave, i) => {
@@ -125,9 +96,6 @@ export function RightSidebar() {
                         </div>
                     ) : (
                         <div className="text-xs text-muted-foreground italic">No employees on leave today.</div>
-                    )}
-                    {isLoadingMore && (
-                        <div className="mt-2 flex items-center justify-center text-xs text-muted-foreground">Loading more...</div>
                     )}
                 </div>
             </div>
