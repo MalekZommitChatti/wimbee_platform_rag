@@ -2,6 +2,7 @@
 
 import { supabase } from "@/lib/supabase";
 import { auth } from "@/auth";
+import { calculatePresence } from "@/lib/privacy";
 
 /* ==========================================================================
    DIRECT 1-TO-1 MESSAGING TYPES & ACTIONS
@@ -23,6 +24,8 @@ export interface ConversationItem {
     partnerName: string;
     partnerAvatar: string;
     partnerRole?: string;
+    partnerIsOnline: boolean;
+    partnerLastActive: string | null;
     lastMessage: string;
     lastMessageTime: string;
     unreadCount: number;
@@ -132,7 +135,7 @@ export async function getConversations(): Promise<ConversationItem[]> {
     // Fetch user details for all partners
     const { data: users } = await supabase
         .from('User')
-        .select('id, name, image, role')
+        .select('id, name, image, role, lastActiveAt, privacy:user_privacy_settings(show_online_status, show_last_active)')
         .in('id', Array.from(partnerIds));
 
     const userMap = new Map((users || []).map(u => [u.id, u]));
@@ -166,12 +169,26 @@ export async function getConversations(): Promise<ConversationItem[]> {
             return false;
         }).length;
 
+        const privacy = Array.isArray(partner.privacy) ? partner.privacy[0] : partner.privacy;
+        const presence = calculatePresence(partner.lastActiveAt, privacy);
+        console.info("[CHAT_PRESENCE]", {
+            viewerId: currentUserId,
+            targetUserId: partner.id,
+            hasLastActiveAt: Boolean(partner.lastActiveAt),
+            showOnlineStatus: privacy?.show_online_status ?? true,
+            showLastActive: privacy?.show_last_active ?? true,
+            isOnline: presence.isOnline,
+            hasLastActive: Boolean(presence.lastActive),
+        });
+
         conversationList.push({
             id: sessionId,
             partnerId: partner.id,
             partnerName: partner.name || "User",
             partnerAvatar: partner.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${partner.id}`,
             partnerRole: partner.role || "Colleague",
+            partnerIsOnline: presence.isOnline,
+            partnerLastActive: presence.lastActive,
             lastMessage: lastMsg?.content || "No messages yet",
             lastMessageTime: lastMsg?.createdAt || new Date().toISOString(),
             unreadCount

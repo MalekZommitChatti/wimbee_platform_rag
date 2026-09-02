@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Image as ImageIcon, Link as LinkIcon, Smile, Send, Sparkles, X, Loader2, Users, Globe, Check, Plus, Trash2, Calendar, MessageSquare, HelpCircle, BarChart3, PartyPopper, Lightbulb, Trophy } from "lucide-react";
+import { Image as ImageIcon, Link as LinkIcon, Smile, Send, Sparkles, X, Loader2, Users, Globe, Lock, Check, Plus, Trash2, Calendar, MessageSquare, HelpCircle, BarChart3, PartyPopper, Lightbulb, Trophy } from "lucide-react";
 import { aiService } from "@/services/AIService";
 import { useAuth } from "@/contexts/AuthContext";
 import { uploadPostImage } from "@/actions/upload";
@@ -27,7 +27,7 @@ const POST_TYPES: { value: PostType; label: string; icon: any; color: string }[]
 export function CreatePost({ 
     onPostCreated 
 }: { 
-    onPostCreated: (content: string, image?: string, gifUrl?: string, audience?: "public" | "groups", groupIds?: string[], postType?: PostType, pollOptions?: string[], pollEndsAt?: string) => Promise<void> | void 
+    onPostCreated: (content: string, image?: string, gifUrl?: string, audience?: "public" | "connections" | "none" | "groups", groupIds?: string[], postType?: PostType, pollOptions?: string[], pollEndsAt?: string) => Promise<void> | void 
 }) {
     const { currentUser } = useAuth();
     const [content, setContent] = useState("");
@@ -45,7 +45,7 @@ export function CreatePost({
     const [pollEndsAt, setPollEndsAt] = useState("");
 
     // Group Audience States
-    const [audience, setAudience] = useState<"public" | "groups">("public");
+    const [audience, setAudience] = useState<"public" | "connections" | "none" | "groups">("public");
     const [availableGroups, setAvailableGroups] = useState<{ id: string; name: string; color: string }[]>([]);
     const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
     const [showGroupSelector, setShowGroupSelector] = useState(false);
@@ -267,6 +267,11 @@ export function CreatePost({
                                     <Globe className="h-3 w-3 text-muted-foreground" />
                                     <span>Public</span>
                                 </>
+                            ) : audience === "none" ? (
+                                <>
+                                    <Lock className="h-3 w-3 text-muted-foreground" />
+                                    <span>Only Me</span>
+                                </>
                             ) : (
                                 <>
                                     <Users className="h-3 w-3 text-primary" />
@@ -296,6 +301,20 @@ export function CreatePost({
                                         <span>Public (All colleagues)</span>
                                     </div>
                                     {audience === "public" && <Check className="h-3.5 w-3.5" />}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => { setAudience("none"); setSelectedGroupIds([]); setShowGroupSelector(false); }}
+                                    className={`w-full flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors ${
+                                        audience === "none" ? "bg-primary/10 text-primary font-semibold" : "hover:bg-secondary text-foreground"
+                                    }`}
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <Lock className="h-3.5 w-3.5" />
+                                        <span>Only Me (Private)</span>
+                                    </div>
+                                    {audience === "none" && <Check className="h-3.5 w-3.5" />}
                                 </button>
 
                                 <div className="border-t border-border pt-2 space-y-1.5">

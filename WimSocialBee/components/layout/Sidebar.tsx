@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { useAuth } from "@/contexts/AuthContext";
 import { Home, Users, Bot, Settings, LogOut, UserCog, ShieldAlert, Lightbulb, MessageCircleQuestion, X, FileText, Calendar, Clock, Heart, Briefcase, FlaskConical, Star, Mail, ChevronDown, ChevronUp, MessageSquare, Megaphone, Inbox } from "lucide-react";
 import Image from "next/image";
 
@@ -61,6 +62,7 @@ interface SidebarProps {
 export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { currentUser, status: authStatus } = useAuth();
 
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     menu: true,
@@ -77,27 +79,48 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
+    if (!currentUser?.email) {
+      setPermissions(null);
+      setIsLoaded(true);
+      return;
+    }
+
+    let isMounted = true;
     const fetchPermissions = async () => {
       try {
         const { getAccessForCurrentUser } = await import("@/actions/role");
         const access = await getAccessForCurrentUser();
-        // Normalize allowed_subcategories to an array if the DB driver returned JSON string
+
+        if (!isMounted) return;
+
+        if (access && Array.isArray(access.allowed_subcategories)) {
+          setPermissions(access);
+          return;
+        }
+
         if (access && access.allowed_subcategories && typeof access.allowed_subcategories === 'string') {
           try {
             access.allowed_subcategories = JSON.parse(access.allowed_subcategories);
+            setPermissions(access);
+            return;
           } catch (e) {
             access.allowed_subcategories = [];
           }
         }
-        setPermissions(access);
+
+        setPermissions(access || null);
       } catch (error) {
         console.error("Failed to fetch sidebar permissions:", error);
       } finally {
-        setIsLoaded(true);
+        if (isMounted) setIsLoaded(true);
       }
     };
+
+    setIsLoaded(false);
     fetchPermissions();
-  }, []);
+
+    return () => { isMounted = false; };
+  }, [currentUser?.email]);
 
   const toggleSection = (section: string) => {
     setExpandedSections(prev => ({
@@ -106,17 +129,37 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
     }));
   };
 
-  const isVisible = (sectionKey: string) => {
-    // During loading, show nothing to avoid layout shifts or accidentally showing restricted info
-    if (!isLoaded) return false;
-    // Admins see everything
-    if (permissions?._admin) return true;
-    // If no specific restrictions are set (empty array), show the section by default
-    const allowedSubs = permissions?.allowed_subcategories;
-    if (!allowedSubs || (Array.isArray(allowedSubs) && allowedSubs.length === 0)) return true;
-    // Otherwise, check if explicitly allowed
-    return Array.isArray(allowedSubs) && allowedSubs.includes(sectionKey);
+  const normalizeAllowedSubs = (value: unknown): string[] => {
+    if (Array.isArray(value)) {
+      return value.filter((item): item is string => typeof item === "string");
+    }
+    if (typeof value === 'string') {
+      try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed)
+          ? parsed.filter((item): item is string => typeof item === "string")
+          : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
   };
+
+  const isVisible = (sectionKey: string) => {
+    if (authStatus !== 'authenticated' && !currentUser) return false;
+
+    if (permissions?._admin) return true;
+    if (!permissions) return true;
+
+    const allowedSubs = normalizeAllowedSubs(permissions.allowed_subcategories)
+      .map(value => value.trim().toLowerCase());
+    if (allowedSubs.length === 0) return true;
+
+    return allowedSubs.includes(sectionKey);
+  };
+
+  const showNavigationLoading = !currentUser || !isLoaded;
 
   const handleLogout = () => {
     signOut({ callbackUrl: "/login" });
@@ -178,146 +221,161 @@ export function Sidebar({ mobileMenuOpen, setMobileMenuOpen }: SidebarProps) {
           </div>
 
           <div className="flex-1 overflow-y-auto -mx-3 px-3 space-y-6 scrollbar-hide">
-            {isVisible('menu') && (
-              <div>
-                <button
-                  onClick={() => toggleSection('menu')}
-                  className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
-                >
-                  Menu
-                  {expandedSections.menu ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                </button>
-                {expandedSections.menu && (
-                  <ul className="space-y-1 font-medium">
-                    {mainNavigation.map(renderNavigationItem)}
-                  </ul>
-                )}
+            {showNavigationLoading ? (
+              <div className="space-y-3 pt-2">
+                {[1, 2, 3].map((item) => (
+                  <div key={item} className="h-10 animate-pulse rounded-xl bg-muted/60" />
+                ))}
               </div>
-            )}
+            ) : (
+              <>
+                {isVisible('menu') && (
+                  <div>
+                    <button
+                      onClick={() => toggleSection('menu')}
+                      className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+                    >
+                      Menu
+                      {expandedSections.menu ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    </button>
+                    {expandedSections.menu && (
+                      <ul className="space-y-1 font-medium">
+                        {mainNavigation.map(renderNavigationItem)}
+                      </ul>
+                    )}
+                  </div>
+                )}
 
-            {isVisible('management') && (
-              <div>
-                <button
-                  onClick={() => toggleSection('management')}
-                  className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
-                >
-                  Management
-                  {expandedSections.management ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                </button>
-                {expandedSections.management && (
-                  <ul className="space-y-1 font-medium">
-                    {managementNavigation.map(renderNavigationItem)}
-                  </ul>
+                {isVisible('management') && (
+                  <div>
+                    <button
+                      onClick={() => toggleSection('management')}
+                      className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+                    >
+                      Management
+                      {expandedSections.management ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    </button>
+                    {expandedSections.management && (
+                      <ul className="space-y-1 font-medium">
+                        {managementNavigation.map(renderNavigationItem)}
+                      </ul>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
 
-            {isVisible('people') && (
-              <div>
-                <button
-                  onClick={() => toggleSection('people')}
-                  className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
-                >
-                  Wimbee'z People System
-                  {expandedSections.people ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                </button>
-                {expandedSections.people && (
-                  <ul className="space-y-1 font-medium">
-                    {peopleSystemNavigation.map(renderNavigationItem)}
-                  </ul>
+                {isVisible('people') && (
+                  <div>
+                    <button
+                      onClick={() => toggleSection('people')}
+                      className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+                    >
+                      Wimbee'z People System
+                      {expandedSections.people ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    </button>
+                    {expandedSections.people && (
+                      <ul className="space-y-1 font-medium">
+                        {peopleSystemNavigation.map(renderNavigationItem)}
+                      </ul>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
 
-            {isVisible('csr') && (
-              <div>
-                <button
-                  onClick={() => toggleSection('csr')}
-                  className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
-                >
-                  CSR
-                  {expandedSections.csr ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                </button>
-                {expandedSections.csr && (
-                  <ul className="space-y-1 font-medium">
-                    {csrNavigation.map(renderNavigationItem)}
-                  </ul>
+                {isVisible('csr') && (
+                  <div>
+                    <button
+                      onClick={() => toggleSection('csr')}
+                      className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+                    >
+                      CSR
+                      {expandedSections.csr ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    </button>
+                    {expandedSections.csr && (
+                      <ul className="space-y-1 font-medium">
+                        {csrNavigation.map(renderNavigationItem)}
+                      </ul>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
 
-            {isVisible('sales') && (
-              <div>
-                <button
-                  onClick={() => toggleSection('sales')}
-                  className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
-                >
-                  Sales
-                  {expandedSections.sales ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                </button>
-                {expandedSections.sales && (
-                  <ul className="space-y-1 font-medium">
-                    {salesNavigation.map(renderNavigationItem)}
-                  </ul>
+                {isVisible('sales') && (
+                  <div>
+                    <button
+                      onClick={() => toggleSection('sales')}
+                      className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+                    >
+                      Sales
+                      {expandedSections.sales ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    </button>
+                    {expandedSections.sales && (
+                      <ul className="space-y-1 font-medium">
+                        {salesNavigation.map(renderNavigationItem)}
+                      </ul>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
 
-            {isVisible('innovation') && (
-              <div>
-                <button
-                  onClick={() => toggleSection('innovation')}
-                  className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
-                >
-                  Innovation Lab
-                  {expandedSections.innovation ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                </button>
-                {expandedSections.innovation && (
-                  <ul className="space-y-1 font-medium">
-                    {innovationLabNavigation.map(renderNavigationItem)}
-                  </ul>
+                {isVisible('innovation') && (
+                  <div>
+                    <button
+                      onClick={() => toggleSection('innovation')}
+                      className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+                    >
+                      Innovation Lab
+                      {expandedSections.innovation ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    </button>
+                    {expandedSections.innovation && (
+                      <ul className="space-y-1 font-medium">
+                        {innovationLabNavigation.map(renderNavigationItem)}
+                      </ul>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
 
-            {isVisible('tools') && (
-              <div>
-                <button
-                  onClick={() => toggleSection('tools')}
-                  className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
-                >
-                  AI & Tools
-                  {expandedSections.tools ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                </button>
-                {expandedSections.tools && (
-                  <ul className="space-y-1 font-medium">
-                    {toolsNavigation.map(renderNavigationItem)}
-                  </ul>
+                {isVisible('tools') && (
+                  <div>
+                    <button
+                      onClick={() => toggleSection('tools')}
+                      className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+                    >
+                      AI & Tools
+                      {expandedSections.tools ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    </button>
+                    {expandedSections.tools && (
+                      <ul className="space-y-1 font-medium">
+                        {toolsNavigation.map(renderNavigationItem)}
+                      </ul>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
 
-            {(permissions?._admin || (permissions?.allowed_admin_pages && permissions.allowed_admin_pages.length > 0)) && (
-              <div>
-                <button
-                  onClick={() => toggleSection('admin')}
-                  className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
-                >
-                  Admin (Superusers)
-                  {expandedSections.admin ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                </button>
-                {expandedSections.admin && (
-                  <ul className="space-y-1 font-medium">
-                    {adminNavigation.map(item => {
-                      // Admins see everything; delegated roles see only allowed_admin_pages
-                      const key = (item as any).key;
-                      const allowedAdmin = permissions?._admin || (Array.isArray(permissions?.allowed_admin_pages) && permissions.allowed_admin_pages.includes(key));
-                      if (!allowedAdmin) return null;
-                      return renderNavigationItem(item as any);
-                    })}
-                  </ul>
+                {permissions?._admin && (
+                  <div>
+                    <button
+                      onClick={() => toggleSection('admin')}
+                      className="w-full flex items-center justify-between px-3 mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors"
+                    >
+                      Admin (Superusers)
+                      {expandedSections.admin ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    </button>
+                    {expandedSections.admin && (
+                      <ul className="space-y-1 font-medium">
+                        {adminNavigation.map(item => {
+                          const key = (item as any).key;
+                          const allowedAdmin = permissions._admin;
+                          if (!allowedAdmin) return null;
+                          return renderNavigationItem(item as any);
+                        })}
+                      </ul>
+                    )}
+                  </div>
                 )}
-              </div>
+
+                {!permissions && authStatus === 'authenticated' && isLoaded && (
+                  <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+                    No navigation is available for this account yet.
+                  </div>
+                )}
+              </>
             )}
           </div>
 

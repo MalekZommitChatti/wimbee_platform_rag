@@ -28,7 +28,7 @@ class PostService {
         author: Post["author"],
         image?: string,
         gifUrl?: string,
-        audience: "public" | "groups" = "public",
+        audience: "public" | "connections" | "none" | "groups" = "public",
         groupIds: string[] = [],
         postType: string = "discussion",
         pollOptions: string[] = [],
@@ -88,4 +88,3 @@ class PostService {
 }
 
 export const postService = new PostService();
-

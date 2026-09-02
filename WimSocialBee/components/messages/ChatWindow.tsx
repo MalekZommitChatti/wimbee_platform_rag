@@ -10,6 +10,7 @@ interface PartnerInfo {
     avatar: string;
     role?: string;
     isOnline: boolean;
+    lastActive?: string | null;
     isTyping: boolean;
 }
 
@@ -124,11 +125,11 @@ export function ChatWindow({
                                     typing...
                                 </span>
                             ) : partner.isOnline ? (
-                                <span className="text-green-500 font-medium">Online</span>
-                            ) : (
-                                <span>Offline</span>
-                            )}
-                            {partner.role && <span className="text-muted-foreground/60">&middot; {partner.role}</span>}
+                                <span className="text-green-500 font-medium">🟢 Online</span>
+                            ) : partner.lastActive ? (
+                                <span>Last active {partner.lastActive.replace(/^Active\s+/i, "")}</span>
+                            ) : null}
+                            {partner.role && <span className="text-muted-foreground/60">{partner.isOnline || partner.lastActive ? " · " : ""}{partner.role}</span>}
                         </p>
                     </div>
                 </div>

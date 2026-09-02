@@ -84,10 +84,7 @@ export default function NotificationsSettings() {
 
   return (
     <div className="p-6">
-      <h3 className="text-lg font-medium">Notifications</h3>
-      <p className="text-sm text-muted-foreground mt-1">Manage how the application notifies you.</p>
-
-      <div className="mt-6 space-y-4">
+      <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <div className="font-medium">Email notifications</div>

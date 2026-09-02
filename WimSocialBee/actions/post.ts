@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { createNotification, notifyAllUsers } from "./notification";
 import { runModerationAndPersist } from "@/lib/moderation/engine";
 import { PostType } from "@/types/types";
+import { areAcceptedConnections, canMention, getPrivacySettingsRow } from "@/lib/privacy";
 
 function mapPost(post: any, currentUserId?: string) {
     const postGroups = Array.isArray(post.post_groups)
@@ -168,9 +169,24 @@ export async function getPosts(options?: { offset?: number; limit?: number }) {
     // 1. Author sees own posts.
     // 2. Public posts are visible to all authenticated users.
     // 3. Targeted group posts are only visible if user is a member of at least one targeted group.
+    const authors = Array.from(new Set(rows.map((p: any) => p.author?.id).filter(Boolean)));
+    const connectedAuthors = new Set<string>();
+    if (currentUserId && authors.length) {
+        const { data: links } = await supabase
+            .from("connections")
+            .select("requester_id, receiver_id")
+            .eq("status", "accepted")
+            .or(`requester_id.eq.${currentUserId},receiver_id.eq.${currentUserId}`);
+        (links || []).forEach((link: any) => {
+            const other = link.requester_id === currentUserId ? link.receiver_id : link.requester_id;
+            connectedAuthors.add(other);
+        });
+    }
     const visiblePosts = rows.filter((p: any) => {
         if (currentUserId && p.author?.id === currentUserId) return true;
         if (!p.audience || p.audience === "public") return true;
+        if (p.audience === "connections") return Boolean(currentUserId && connectedAuthors.has(p.author?.id));
+        if (p.audience === "none") return false;
 
         if (p.audience === "groups" && Array.isArray(p.post_groups) && p.post_groups.length > 0) {
             return p.post_groups.some((pg: any) => pg.group?.id && userGroupIds.includes(pg.group.id));
@@ -214,7 +230,12 @@ export async function getPostById(id: string) {
     if (error || !post) return null;
 
     // Server-side visibility check
-    if (!isAdmin && currentUserId && (post.author as any)?.[0]?.id !== currentUserId && post.audience === "groups") {
+    const authorId = (post.author as any)?.[0]?.id;
+    if (!isAdmin && currentUserId && authorId !== currentUserId && (post.audience === "connections" || post.audience === "none")) {
+        if (post.audience === "none") return null;
+        if (!(await areAcceptedConnections(authorId, currentUserId))) return null;
+    }
+    if (!isAdmin && currentUserId && authorId !== currentUserId && post.audience === "groups") {
         const { data: userMemberships } = await supabase
             .from('group_members')
             .select('group_id')
@@ -247,7 +268,7 @@ export async function createPost(
     content: string,
     image?: string,
     gifUrl?: string,
-    audience: "public" | "groups" = "public",
+    audience: "public" | "connections" | "none" | "groups" = "public",
     groupIds: string[] = [],
     postType: string = "discussion",
     pollOptionTexts: string[] = [],
@@ -273,6 +294,11 @@ export async function createPost(
         userId = user.id;
     }
 
+    const privacy = await getPrivacySettingsRow(userId);
+    const effectiveAudience = audience === "public"
+        ? (privacy.post_visibility || "public")
+        : audience;
+
     const { data: post, error } = await supabase
         .from('Post')
         .insert({
@@ -280,7 +306,7 @@ export async function createPost(
             image,
             gif_url: gifUrl || null,
             authorId: userId,
-            audience: audience || 'public',
+            audience: effectiveAudience || 'public',
             post_type: postType || 'discussion',
             poll_ends_at: postType === 'poll' && pollEndsAt ? pollEndsAt : null,
             updatedAt: new Date().toISOString()
@@ -344,7 +370,7 @@ export async function createPost(
                     .eq('user_id', mentionedId)
                     .single();
 
-                if (priv?.who_can_mention === 'none') {
+                if (!(await canMention(mentionedId, userId))) {
                     console.log(`[CREATE_POST_MENTION_SKIPPED] user ${mentionedId} has who_can_mention='none'`);
                     continue;
                 }
@@ -499,11 +525,21 @@ export async function toggleLike(postId: string) {
     // Fetch post to get authorId
     const { data: post, error: postError } = await supabase
         .from('Post')
-        .select('authorId, content')
+        .select('authorId, content, audience')
         .eq('id', postId)
         .single();
 
     if (postError || !post) throw new Error("Post not found");
+    if (post.authorId !== userId && post.audience === "none") {
+        throw new Error("You cannot interact with this private post");
+    }
+    if (
+        post.authorId !== userId &&
+        post.audience === "connections" &&
+        !(await areAcceptedConnections(post.authorId, userId))
+    ) {
+        throw new Error("You cannot interact with this connections-only post");
+    }
 
     const { data: existing, error: eError } = await supabase
         .from('Like')
@@ -563,11 +599,21 @@ export async function addComment(postId: string, content: string, gifUrl?: strin
     // Fetch post to get authorId
     const { data: post, error: postError } = await supabase
         .from('Post')
-        .select('authorId, content')
+        .select('authorId, content, audience')
         .eq('id', postId)
         .single();
 
     if (postError || !post) throw new Error("Post not found");
+    if (post.authorId !== userId && post.audience === "none") {
+        throw new Error("You cannot interact with this private post");
+    }
+    if (
+        post.authorId !== userId &&
+        post.audience === "connections" &&
+        !(await areAcceptedConnections(post.authorId, userId))
+    ) {
+        throw new Error("You cannot interact with this connections-only post");
+    }
 
     const { data, error } = await supabase
         .from('Comment')
@@ -612,7 +658,7 @@ export async function addComment(postId: string, content: string, gifUrl?: strin
                     .eq('user_id', mentionedId)
                     .single();
 
-                if (priv?.who_can_mention === 'none') {
+                if (!(await canMention(mentionedId, userId))) {
                     console.log(`[ADD_COMMENT_MENTION_SKIPPED] user ${mentionedId} has who_can_mention='none'`);
                     continue;
                 }

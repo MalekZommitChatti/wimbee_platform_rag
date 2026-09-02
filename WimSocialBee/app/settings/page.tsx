@@ -71,16 +71,16 @@ export default function SettingsPage() {
   return (
     <div className="min-h-screen px-4 py-8 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl">
-        <header className="mb-6">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-primary">Account</p>
+        <header className="mb-6 rounded-2xl border border-border bg-card/80 px-5 py-6 shadow-sm backdrop-blur-sm sm:px-7">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-primary">Workspace</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-foreground">Settings</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Manage your account and application preferences.
+            Manage your account, preferences and privacy.
           </p>
         </header>
 
-        <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
-          <aside className="lg:sticky lg:top-20 lg:self-start">
+        <div className="space-y-6">
+          <aside>
             <SettingsSidebar active={active} onSelect={setActive} />
           </aside>
 
@@ -106,4 +106,3 @@ export default function SettingsPage() {
     </div>
   );
 }
-

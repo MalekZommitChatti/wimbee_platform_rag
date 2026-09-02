@@ -49,7 +49,7 @@ interface PostProps {
     comments: number;
     image?: string;
     gifUrl?: string;
-    audience?: "public" | "groups";
+    audience?: "public" | "connections" | "none" | "groups";
     groups?: { id: string; name: string; color: string }[];
     postType?: PostType;
     pollOptions?: PollOption[];

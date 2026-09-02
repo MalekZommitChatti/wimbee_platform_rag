@@ -125,7 +125,7 @@ export function Feed() {
             content: string, 
             image?: string, 
             gifUrl?: string, 
-            audience: "public" | "groups" = "public", 
+            audience: "public" | "connections" | "none" | "groups" = "public", 
             groupIds: string[] = [],
             postType: string = "discussion",
             pollOptions: string[] = [],

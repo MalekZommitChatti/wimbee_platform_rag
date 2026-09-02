@@ -10,13 +10,13 @@ export default async function PublicProfilePage({
     const { id } = await params;
     const user = await getUserById(id);
 
-    if (!user) {
+    if (!user || user.isPrivate) {
         return (
             <div className="min-h-screen bg-background px-6 py-10">
                 <div className="mx-auto max-w-xl rounded-2xl border border-border bg-card p-8 text-center shadow-sm">
-                    <h1 className="text-2xl font-bold text-foreground">User profile not found</h1>
+                    <h1 className="text-2xl font-bold text-foreground">Private profile</h1>
                     <p className="mt-3 text-sm text-muted-foreground">
-                        The profile you are looking for does not exist or may have been removed.
+                        This user has restricted their profile to accepted connections.
                     </p>
                     <Link
                         href="/"

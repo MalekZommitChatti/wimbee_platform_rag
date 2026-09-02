@@ -13,6 +13,10 @@ export interface User {
     jobTitle: string;
     avatar: string;
     createdAt: string;
+    phoneNumber?: string;
+    online?: boolean;
+    lastActive?: string | null;
+    isPrivate?: boolean;
 }
 
 export interface CategoryAccess {
@@ -67,7 +71,7 @@ export interface Post {
     comments: number;
     image?: string;
     gifUrl?: string;
-    audience?: "public" | "groups";
+    audience?: "public" | "connections" | "none" | "groups";
     groups?: { id: string; name: string; color: string }[];
     postType?: PostType;
     pollOptions?: PollOption[];
@@ -125,4 +129,3 @@ export interface UserRequest {
         email?: string;
     } | null;
 }
-

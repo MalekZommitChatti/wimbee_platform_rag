@@ -44,7 +44,7 @@ export default function SettingsSidebar({
           </p>
         </div>
 
-        <ul className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+        <ul className="flex gap-2 overflow-x-auto pb-1">
           {items.map((item) => {
             const Icon = item.icon;
             const isActive = active === item.key;

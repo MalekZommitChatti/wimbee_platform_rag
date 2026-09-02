@@ -153,10 +153,10 @@ export function ChatInterface() {
             }
         };
 
-        if (session?.user) {
+        if (currentUser?.id) {
             initChat();
         }
-    }, [session]);
+    }, [currentUser?.id]);
 
     const handleSwitchSession = async (sessionId: string) => {
         if (!sessionId) return;
@@ -449,7 +449,7 @@ export function ChatInterface() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     message:   userMessage.content,
-                    user_id:   session?.user?.email,
+                    user_id:   currentUser?.email,
                     sessionId: sessionIdToUse,
                 }),
                 signal: abortControllerRef.current.signal,
@@ -615,7 +615,7 @@ export function ChatInterface() {
                         </div>
                         <div className="flex-1 min-w-0">
                             <p className="text-xs font-semibold text-foreground truncate">{userName || "Utilisateur"}</p>
-                            <p className="text-[11px] text-muted-foreground truncate">{session?.user?.email}</p>
+                            <p className="text-[11px] text-muted-foreground truncate">{currentUser?.email}</p>
                         </div>
                     </div>
                 </div>

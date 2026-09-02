@@ -15,7 +15,16 @@ import {
     Eye,
     EyeOff
 } from "lucide-react";
-import { getSecuritySettings, updateSecuritySettings, changeUserPassword, SecuritySettings as SecuritySettingsType } from "@/actions/settings";
+import {
+    getSecuritySettings,
+    updateSecuritySettings,
+    changeUserPassword,
+    requestTwoFactorSetup,
+    verifyTwoFactorSetup,
+    resendTwoFactorSetupCode,
+    disableTwoFactorAuthentication,
+    SecuritySettings as SecuritySettingsType
+} from "@/actions/settings";
 import { FeedbackMessage } from "@/components/ui/Feedback";
 
 export default function SecuritySettings() {
@@ -23,6 +32,10 @@ export default function SecuritySettings() {
     const [isLoading, setIsLoading] = useState(true);
     const [isSavingAlerts, setIsSavingAlerts] = useState(false);
     const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+    const [twoFactorCode, setTwoFactorCode] = useState("");
+    const [twoFactorPending, setTwoFactorPending] = useState(false);
+    const [isProcessing2FA, setIsProcessing2FA] = useState(false);
+    const [twoFactorResendSeconds, setTwoFactorResendSeconds] = useState(0);
 
     // Password Change form
     const [currentPassword, setCurrentPassword] = useState("");
@@ -38,7 +51,11 @@ export default function SecuritySettings() {
         (async () => {
             try {
                 const data = await getSecuritySettings();
-                if (mounted) setSettings(data);
+                if (mounted) {
+                    setSettings(data);
+                    setTwoFactorPending(false);
+                    setTwoFactorCode("");
+                }
             } catch (err: any) {
                 console.error("Failed to load security settings:", err);
             } finally {
@@ -47,6 +64,12 @@ export default function SecuritySettings() {
         })();
         return () => { mounted = false; };
     }, []);
+
+    useEffect(() => {
+        if (twoFactorResendSeconds <= 0) return;
+        const timer = window.setTimeout(() => setTwoFactorResendSeconds((value) => value - 1), 1000);
+        return () => window.clearTimeout(timer);
+    }, [twoFactorResendSeconds]);
 
     const handleToggleAlert = async (key: keyof SecuritySettingsType, value: boolean) => {
         if (!settings) return;
@@ -61,6 +84,77 @@ export default function SecuritySettings() {
             setFeedback({ type: "error", message: err.message || "Failed to update security alerts." });
         } finally {
             setIsSavingAlerts(false);
+        }
+    };
+
+    const handleEnable2FA = async () => {
+        setFeedback(null);
+        setIsProcessing2FA(true);
+        try {
+            await requestTwoFactorSetup();
+            setTwoFactorPending(true);
+            setTwoFactorCode("");
+            setTwoFactorResendSeconds(60);
+            setFeedback({ type: "success", message: "A 6-digit verification code has been sent to your email." });
+        } catch (err: any) {
+            setFeedback({ type: "error", message: err.message || "Could not start 2FA setup." });
+        } finally {
+            setIsProcessing2FA(false);
+        }
+    };
+
+    const handleVerify2FA = async () => {
+        if (!twoFactorCode || twoFactorCode.trim().length !== 6) {
+            setFeedback({ type: "error", message: "Enter the 6-digit code sent to your email." });
+            return;
+        }
+
+        setFeedback(null);
+        setIsProcessing2FA(true);
+        try {
+            await verifyTwoFactorSetup(twoFactorCode);
+            const refreshed = await getSecuritySettings();
+            setSettings(refreshed);
+            setTwoFactorPending(false);
+            setTwoFactorCode("");
+            setFeedback({ type: "success", message: "Two-factor authentication enabled successfully." });
+        } catch (err: any) {
+            setFeedback({ type: "error", message: err.message || "The verification code was invalid or expired." });
+        } finally {
+            setIsProcessing2FA(false);
+        }
+    };
+
+    const handleResend2FA = async () => {
+        if (twoFactorResendSeconds > 0) return;
+        setFeedback(null);
+        setIsProcessing2FA(true);
+        try {
+            await resendTwoFactorSetupCode();
+            setTwoFactorCode("");
+            setTwoFactorResendSeconds(60);
+            setFeedback({ type: "success", message: "A fresh verification code has been sent to your email." });
+        } catch (err: any) {
+            setFeedback({ type: "error", message: err.message || "Could not resend the verification code." });
+        } finally {
+            setIsProcessing2FA(false);
+        }
+    };
+
+    const handleDisable2FA = async () => {
+        setFeedback(null);
+        setIsProcessing2FA(true);
+        try {
+            await disableTwoFactorAuthentication();
+            const refreshed = await getSecuritySettings();
+            setSettings(refreshed);
+            setTwoFactorPending(false);
+            setTwoFactorCode("");
+            setFeedback({ type: "success", message: "Two-factor authentication has been disabled." });
+        } catch (err: any) {
+            setFeedback({ type: "error", message: err.message || "Could not disable 2FA." });
+        } finally {
+            setIsProcessing2FA(false);
         }
     };
 
@@ -240,33 +334,72 @@ export default function SecuritySettings() {
                     </p>
                 </div>
 
-                <div className="rounded-2xl border border-border bg-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
-                    <div className="flex items-start gap-3">
-                        <div className={`p-2.5 rounded-xl ${settings?.two_factor_enabled ? 'bg-emerald-500/10 text-emerald-500' : 'bg-secondary text-muted-foreground'}`}>
-                            <Shield className="h-5 w-5" />
+                <div className="rounded-2xl border border-border bg-card p-5 space-y-4 shadow-2xs">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="flex items-start gap-3">
+                            <div className={`p-2.5 rounded-xl ${settings?.two_factor_enabled ? 'bg-emerald-500/10 text-emerald-500' : 'bg-secondary text-muted-foreground'}`}>
+                                <Shield className="h-5 w-5" />
+                            </div>
+                            <div>
+                                <p className="text-sm font-semibold text-foreground">
+                                    {settings?.two_factor_enabled ? "Two-Factor Authentication is Enabled" : "Two-Factor Authentication is Disabled"}
+                                </p>
+                                <p className="text-xs text-muted-foreground mt-0.5 max-w-md">
+                                    {settings?.two_factor_enabled
+                                        ? "Your account is guarded with a secondary email code challenge."
+                                        : "Enable secondary one-time passcodes on new device logins."}
+                                </p>
+                            </div>
                         </div>
-                        <div>
-                            <p className="text-sm font-semibold text-foreground">
-                                {settings?.two_factor_enabled ? "Two-Factor Authentication is Enabled" : "Two-Factor Authentication is Disabled"}
-                            </p>
-                            <p className="text-xs text-muted-foreground mt-0.5 max-w-md">
-                                {settings?.two_factor_enabled
-                                    ? "Your account is guarded with secondary authentication challenge."
-                                    : "Enable secondary one-time passcodes on new device logins."}
-                            </p>
-                        </div>
+
+                        <button
+                            type="button"
+                            onClick={settings?.two_factor_enabled ? handleDisable2FA : handleEnable2FA}
+                            disabled={isProcessing2FA}
+                            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 disabled:opacity-50 ${settings?.two_factor_enabled
+                                ? "bg-secondary text-foreground hover:bg-secondary/80 border border-border"
+                                : "bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs"
+                                }`}
+                        >
+                            {isProcessing2FA ? "Processing..." : settings?.two_factor_enabled ? "Disable 2FA" : "Enable 2FA"}
+                        </button>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={() => handleToggleAlert("two_factor_enabled", !settings?.two_factor_enabled)}
-                        className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 ${settings?.two_factor_enabled
-                            ? "bg-secondary text-foreground hover:bg-secondary/80 border border-border"
-                            : "bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs"
-                            }`}
-                    >
-                        {settings?.two_factor_enabled ? "Disable 2FA" : "Enable 2FA"}
-                    </button>
+                    {twoFactorPending && (
+                        <div className="rounded-xl border border-border bg-background/60 p-4 space-y-3">
+                            <div>
+                                <p className="text-xs font-semibold uppercase tracking-wide text-foreground">Verification code</p>
+                                <p className="text-xs text-muted-foreground mt-1">Enter the 6-digit code sent to your verified email address.</p>
+                            </div>
+                            <div className="flex flex-col sm:flex-row gap-3">
+                                <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    maxLength={6}
+                                    value={twoFactorCode}
+                                    onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                                    placeholder="123456"
+                                    className="w-full sm:w-40 px-3 py-2 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={handleVerify2FA}
+                                    disabled={isProcessing2FA || twoFactorCode.length !== 6}
+                                    className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50"
+                                >
+                                    Verify Code
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleResend2FA}
+                                    disabled={isProcessing2FA || twoFactorResendSeconds > 0}
+                                    className="px-4 py-2 rounded-xl bg-secondary text-foreground text-xs font-semibold disabled:opacity-50"
+                                >
+                                    {twoFactorResendSeconds > 0 ? `Resend in ${twoFactorResendSeconds}s` : "Resend code"}
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
 

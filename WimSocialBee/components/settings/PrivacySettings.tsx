@@ -136,6 +136,7 @@ export default function PrivacySettings() {
                         >
                             <option value="public">Public Feed</option>
                             <option value="connections">Connections Only</option>
+                            <option value="none">Only Me (Private)</option>
                         </select>
                     </div>
 
@@ -160,17 +161,11 @@ export default function PrivacySettings() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-border">
                         <div>
                             <p className="text-sm font-semibold text-foreground">Phone Number Visibility</p>
-                            <p className="text-xs text-muted-foreground">Display telephone number on profile cards</p>
+                            <p className="text-xs text-muted-foreground">Coming soon</p>
                         </div>
-                        <select
-                            value={settings.phone_visibility}
-                            onChange={(e) => handleChange("phone_visibility", e.target.value as any)}
-                            className="px-3 py-1.5 rounded-xl bg-secondary/80 border border-border text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-                        >
-                            <option value="public">Visible to All</option>
-                            <option value="connections">Connections Only</option>
-                            <option value="none">Hidden</option>
-                        </select>
+                        <span className="rounded-xl border border-border bg-secondary/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                            Unavailable
+                        </span>
                     </div>
 
                     {/* Connections List Visibility */}

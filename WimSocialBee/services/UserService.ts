@@ -3,6 +3,7 @@ import {
     getUsers,
     getUserById,
     getUserByEmail,
+    getUserPrivacySettingsForUser,
     updateUser,
     deleteUser,
     getCurrentUser,
@@ -20,6 +21,10 @@ class UserService {
 
     async getUserByEmail(email: string): Promise<User | null> {
         return await getUserByEmail(email);
+    }
+
+    async getUserPrivacySettingsForUser(userId: string): Promise<{ show_online_status: boolean; show_last_active: boolean }> {
+        return await getUserPrivacySettingsForUser(userId);
     }
 
     async createUser(userData: Omit<User, "id" | "createdAt"> & { password?: string }): Promise<User> {

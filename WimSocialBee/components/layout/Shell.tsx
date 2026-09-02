@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { RightSidebar } from "./RightSidebar";
+import { PresenceHeartbeat } from "@/components/auth/PresenceHeartbeat";
 
 export function Shell({ children }: { children: React.ReactNode }) {
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -19,6 +20,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
     return (
         <div className="min-h-screen bg-background overflow-hidden">
+            <PresenceHeartbeat />
             <Sidebar
                 mobileMenuOpen={mobileMenuOpen}
                 setMobileMenuOpen={setMobileMenuOpen}
@@ -36,4 +38,3 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </div>
     );
 }
-

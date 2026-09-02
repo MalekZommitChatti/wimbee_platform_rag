@@ -197,17 +197,6 @@ export default function ProfileSettings() {
 
   return (
     <section className="space-y-8">
-      {/* Header */}
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-          Profile
-        </h2>
-
-        <p className="mt-1 text-sm text-muted-foreground">
-          Manage your personal information and profile picture.
-        </p>
-      </div>
-
       {/* Profile content */}
       <div className="grid grid-cols-1 xl:grid-cols-[280px_1fr] gap-10">
         {/* Avatar */}

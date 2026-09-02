@@ -25,7 +25,6 @@ export function ChatLayout() {
     const [feedback, setFeedback] = useState<string | null>(null);
 
     // Online presence
-    const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
 
     // Typing indicators: Map partnerId -> isTyping
     const [typingUserIds, setTypingUserIds] = useState<Set<string>>(new Set());
@@ -49,6 +48,14 @@ export function ChatLayout() {
         loadConversations();
     }, [loadConversations]);
 
+    useEffect(() => {
+        if (!currentUser?.id) return;
+        const timer = window.setInterval(() => {
+            void loadConversations();
+        }, 15_000);
+        return () => window.clearInterval(timer);
+    }, [currentUser?.id, loadConversations]);
+
     // Handle deep links (?user=xyz or ?conversation=abc)
     useEffect(() => {
         if (!currentUser?.id) return;
@@ -69,53 +76,6 @@ export function ChatLayout() {
 
         handleDeepLink();
     }, [queryUserId, queryConvId, currentUser?.id, loadConversations]);
-
-    // Track online presence via Supabase Realtime Presence
-    useEffect(() => {
-        if (!currentUser?.id) return;
-
-        const presenceChannel = supabaseClient.channel('online-presence', {
-            config: {
-                presence: {
-                    key: currentUser.id
-                }
-            }
-        });
-
-        presenceChannel
-            .on('presence', { event: 'sync' }, () => {
-                const state = presenceChannel.presenceState();
-                const userIds = new Set<string>();
-                Object.keys(state).forEach(key => {
-                    userIds.add(key);
-                });
-                setOnlineUserIds(userIds);
-            })
-            .on('presence', { event: 'join' }, ({ key }: { key: string }) => {
-                setOnlineUserIds(prev => new Set([...prev, key]));
-            })
-            .on('presence', { event: 'leave' }, ({ key }: { key: string }) => {
-                setOnlineUserIds(prev => {
-                    const next = new Set(prev);
-                    next.delete(key);
-                    return next;
-                });
-            })
-            .subscribe(async (status: string) => {
-                if (status === 'SUBSCRIBED') {
-                    await presenceChannel.track({
-                        userId: currentUser.id,
-                        name: currentUser.name,
-                        onlineAt: new Date().toISOString()
-                    });
-                }
-            });
-
-        return () => {
-            presenceChannel.untrack();
-            supabaseClient.removeChannel(presenceChannel);
-        };
-    }, [currentUser?.id, currentUser?.name]);
 
     // Listen on user-level channel for new incoming direct messages from any user
     useEffect(() => {
@@ -404,7 +364,6 @@ export function ChatLayout() {
                 <ChatSidebar
                     conversations={conversations}
                     selectedId={selectedId}
-                    onlineUserIds={onlineUserIds}
                     typingUserIds={typingUserIds}
                     currentUserId={currentUser?.id}
                     onSelect={(id) => setSelectedId(id)}
@@ -427,7 +386,8 @@ export function ChatLayout() {
                                 name: activeConversation.partnerName,
                                 avatar: activeConversation.partnerAvatar,
                                 role: activeConversation.partnerRole,
-                                isOnline: onlineUserIds.has(activeConversation.partnerId),
+                                isOnline: activeConversation.partnerIsOnline,
+                                lastActive: activeConversation.partnerLastActive,
                                 isTyping: typingUserIds.has(activeConversation.partnerId)
                             }}
                             messages={messages}

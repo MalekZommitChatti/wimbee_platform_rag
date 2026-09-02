@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Mail, Lock, ArrowRight, Sparkles } from "lucide-react";
@@ -11,12 +11,72 @@ export default function LoginPage() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
+    const [verificationCode, setVerificationCode] = useState("");
+    const [requires2FA, setRequires2FA] = useState(false);
+    const [resendSeconds, setResendSeconds] = useState(0);
+    const [rateLimited, setRateLimited] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const handleLogin = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleLogin = async (e?: React.FormEvent) => {
+        e?.preventDefault();
         setError(null);
+        setIsLoading(true);
+        const isCodeAttempt = requires2FA;
+        const submittedCode = verificationCode;
+
+        try {
+            const result = await signIn("credentials", {
+                email,
+                password,
+                ...(isCodeAttempt ? { code: submittedCode } : {}),
+                redirect: false,
+            });
+
+            if (result?.error) {
+                const authCode = (result.code || "").toUpperCase();
+                if (authCode === "2FA_REQUIRED" || authCode === "TWO_FACTOR_REQUIRED") {
+                    setRequires2FA(true);
+                    setVerificationCode("");
+                    setRateLimited(false);
+                    setResendSeconds(60);
+                    setError("A 6-digit code was sent to your email. Enter it to continue.");
+                    return;
+                }
+                if (isCodeAttempt && authCode === "TWO_FACTOR_INVALID") {
+                    setError("The verification code is incorrect or has expired.");
+                    return;
+                }
+                if (authCode === "TWO_FACTOR_RATE_LIMITED") {
+                    setRateLimited(true);
+                    setResendSeconds(300);
+                    setError("Too many verification attempts. Please wait a few minutes and try again.");
+                    return;
+                }
+                setError("Invalid email or password. Please try again.");
+            } else {
+                setRequires2FA(false);
+                setVerificationCode("");
+                router.push("/");
+                router.refresh();
+            }
+        } catch {
+            setError("Something went wrong. Please try again.");
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleResendCode = async () => {
+        if (!email || !password) {
+            setError("Enter your email and password first.");
+            return;
+        }
+
+        setError(null);
+        setVerificationCode("");
+        setRequires2FA(true);
+        setRateLimited(false);
         setIsLoading(true);
 
         try {
@@ -26,17 +86,47 @@ export default function LoginPage() {
                 redirect: false,
             });
 
+            const authCode = (result?.code || "").toUpperCase();
+            if (authCode === "2FA_REQUIRED" || authCode === "TWO_FACTOR_REQUIRED") {
+                setResendSeconds(60);
+                setError("A new 6-digit code has been sent to your email.");
+                return;
+            }
+
             if (result?.error) {
-                setError("Invalid email or password. Please try again.");
-            } else {
-                router.push("/");
-                router.refresh();
+                if (authCode === "TWO_FACTOR_RATE_LIMITED") {
+                    setRateLimited(true);
+                    setError("Too many verification attempts. Please wait a few minutes and try again.");
+                } else {
+                    setError("Unable to resend the verification code. Please try again.");
+                }
             }
         } catch {
-            setError("Something went wrong. Please try again.");
+            setError("Could not resend the verification code.");
         } finally {
             setIsLoading(false);
         }
+    };
+
+    useEffect(() => {
+        if (resendSeconds <= 0) return;
+        const timer = window.setInterval(() => {
+            setResendSeconds((seconds) => {
+                const next = Math.max(0, seconds - 1);
+                if (next === 0) setRateLimited(false);
+                return next;
+            });
+        }, 1000);
+        return () => window.clearInterval(timer);
+    }, [resendSeconds]);
+
+    const closeTwoFactorModal = () => {
+        if (isLoading) return;
+        setRequires2FA(false);
+        setVerificationCode("");
+        setError(null);
+        setRateLimited(false);
+        setResendSeconds(0);
     };
 
     return (
@@ -238,7 +328,7 @@ export default function LoginPage() {
                     )}
 
                     {/* Form */}
-                    <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                    <form id="login-form" onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                         {/* Email */}
                         <div>
                             <label
@@ -438,6 +528,134 @@ export default function LoginPage() {
                 </div>
             </div>
 
+            {requires2FA && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="two-factor-title"
+                    style={{
+                        position: "fixed",
+                        inset: 0,
+                        zIndex: 50,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: "20px",
+                        background: "rgba(15, 23, 42, 0.62)",
+                        backdropFilter: "blur(4px)",
+                    }}
+                >
+                    <div
+                        style={{
+                            width: "100%",
+                            maxWidth: "440px",
+                            padding: "28px",
+                            borderRadius: "20px",
+                            background: "var(--card)",
+                            color: "var(--foreground)",
+                            boxShadow: "0 24px 80px rgba(15, 23, 42, 0.3)",
+                        }}
+                    >
+                        <h2 id="two-factor-title" style={{ margin: 0, fontSize: "22px", fontWeight: 700 }}>
+                            Two-factor authentication
+                        </h2>
+                        <p style={{ margin: "10px 0 22px", color: "var(--muted-foreground)", lineHeight: 1.5 }}>
+                            A 6-digit verification code was sent to your email.
+                        </p>
+
+                        {error && (
+                            <div
+                                role="alert"
+                                style={{
+                                    marginBottom: "16px",
+                                    padding: "11px 12px",
+                                    borderRadius: "10px",
+                                    color: "#b91c1c",
+                                    background: "#fef2f2",
+                                    fontSize: "13px",
+                                }}
+                            >
+                                {error}
+                            </div>
+                        )}
+
+                        <label htmlFor="verification-code" style={{ display: "block", marginBottom: "7px", fontSize: "13px", fontWeight: 600 }}>
+                            Verification code
+                        </label>
+                        <input
+                            id="verification-code"
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            autoFocus
+                            value={verificationCode}
+                            onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                            placeholder="123456"
+                            disabled={isLoading || rateLimited}
+                            style={{
+                                width: "100%",
+                                padding: "14px",
+                                borderRadius: "12px",
+                                border: "1.5px solid var(--border)",
+                                background: "var(--background)",
+                                color: "var(--foreground)",
+                                fontSize: "22px",
+                                textAlign: "center",
+                                letterSpacing: "0.35em",
+                                outline: "none",
+                                boxSizing: "border-box",
+                            }}
+                        />
+
+                        <button
+                            type="submit"
+                            form="login-form"
+                            disabled={isLoading || rateLimited || verificationCode.length !== 6}
+                            style={{
+                                width: "100%",
+                                marginTop: "16px",
+                                padding: "13px",
+                                border: "none",
+                                borderRadius: "12px",
+                                background: isLoading || rateLimited || verificationCode.length !== 6 ? "rgba(99,102,241,0.45)" : "linear-gradient(135deg, #6366f1, #8b5cf6)",
+                                color: "#fff",
+                                fontWeight: 600,
+                                cursor: isLoading || rateLimited || verificationCode.length !== 6 ? "not-allowed" : "pointer",
+                            }}
+                        >
+                            {isLoading ? "Verifying…" : "Verify & Sign In"}
+                        </button>
+
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "16px", gap: "12px" }}>
+                            <button
+                                type="button"
+                                onClick={handleResendCode}
+                                disabled={isLoading || rateLimited || resendSeconds > 0}
+                                style={{
+                                    border: "none",
+                                    background: "none",
+                                    padding: 0,
+                                    color: isLoading || rateLimited || resendSeconds > 0 ? "var(--muted-foreground)" : "#6366f1",
+                                    fontWeight: 600,
+                                    cursor: isLoading || rateLimited || resendSeconds > 0 ? "not-allowed" : "pointer",
+                                }}
+                            >
+                                {resendSeconds > 0 ? `Resend Code (${resendSeconds}s)` : "Resend Code"}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={closeTwoFactorModal}
+                                disabled={isLoading}
+                                style={{ border: "none", background: "none", padding: 0, color: "var(--muted-foreground)", cursor: isLoading ? "not-allowed" : "pointer" }}
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             <style>{`
                 @keyframes spin {
                     to { transform: rotate(360deg); }
@@ -446,4 +664,3 @@ export default function LoginPage() {
         </div>
     );
 }
-

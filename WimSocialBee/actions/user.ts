@@ -3,6 +3,7 @@
 import { supabase } from "@/lib/supabase";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
+import { calculatePresence, canMention, canViewVisibility } from "@/lib/privacy";
 
 export async function getUsers() {
     const session = await auth();
@@ -26,25 +27,24 @@ export async function getUsers() {
     const { data: users, error } = await supabase
         .from('User')
         .select(`
-            *,
+            id, name, email, role, category, jobTitle, image, createdAt, phoneNumber, lastActiveAt,
             privacy:user_privacy_settings(*)
         `)
         .order('createdAt', { ascending: false });
 
     if (error) throw new Error(error.message);
 
-    return (users || [])
-        .filter(user => {
+    const visibleUsers = (await Promise.all((users || []).map(async (user) => {
             // Admins see everyone; users see themselves; otherwise respect search_visibility
             if (isAdmin || user.id === currentUserId) return true;
             const priv = Array.isArray(user.privacy) ? user.privacy[0] : user.privacy;
-            if (priv && priv.search_visibility === false) return false;
-            return true;
-        })
-        .map(user => {
+            return priv?.search_visibility !== false;
+        }))).map((visible, index) => visible ? users![index] : null).filter(Boolean) as any[];
+
+    return Promise.all(visibleUsers.map(async user => {
             const priv = Array.isArray(user.privacy) ? user.privacy[0] : user.privacy;
             const isSelfOrAdmin = isAdmin || user.id === currentUserId;
-            const emailHidden = !isSelfOrAdmin && priv?.email_visibility === 'none';
+            const emailHidden = !isSelfOrAdmin && !(await canViewVisibility(user.id, currentUserId, priv?.email_visibility));
 
             return {
                 id: user.id,
@@ -56,7 +56,7 @@ export async function getUsers() {
                 avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
                 createdAt: new Date(user.createdAt).toISOString()
             };
-        });
+        }));
 }
 
 export async function getUserById(id: string) {
@@ -80,7 +80,7 @@ export async function getUserById(id: string) {
     const { data: user, error } = await supabase
         .from('User')
         .select(`
-            *,
+            id, name, email, role, category, jobTitle, image, createdAt, phoneNumber, lastActiveAt,
             privacy:user_privacy_settings(*)
         `)
         .eq('id', id)
@@ -93,21 +93,53 @@ export async function getUserById(id: string) {
     const isSelfOrAdmin = isAdmin || user.id === currentUserId;
 
     // Check profile visibility
-    if (!isSelfOrAdmin && priv?.profile_visibility === 'none') {
-        return null; // Profile is completely hidden by owner's privacy setting
+    if (!isSelfOrAdmin && !(await canViewVisibility(user.id, currentUserId, priv?.profile_visibility))) {
+        return {
+            id: user.id,
+            email: "",
+            name: "Private profile",
+            role: "user" as const,
+            category: "Public",
+            jobTitle: "",
+            avatar: "",
+            createdAt: "",
+            isPrivate: true,
+        };
     }
 
-    const emailHidden = !isSelfOrAdmin && priv?.email_visibility === 'none';
+    const emailHidden = !isSelfOrAdmin && !(await canViewVisibility(user.id, currentUserId, priv?.email_visibility));
+    const phoneHidden = !isSelfOrAdmin && !(await canViewVisibility(user.id, currentUserId, priv?.phone_visibility));
+    const presence = calculatePresence(user.lastActiveAt, priv);
 
     return {
         id: user.id,
         email: emailHidden ? "" : (user.email || ""),
+        phoneNumber: phoneHidden ? "" : (user.phoneNumber || ""),
         name: user.name || "",
         role: user.role as "admin" | "user",
         category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
         avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
-        createdAt: new Date(user.createdAt).toISOString()
+        createdAt: new Date(user.createdAt).toISOString(),
+        online: presence.isOnline,
+        lastActive: presence.lastActive,
+    };
+}
+
+export async function getUserPrivacySettingsForUser(userId: string) {
+    const { data, error } = await supabase
+        .from('user_privacy_settings')
+        .select('show_online_status, show_last_active')
+        .eq('user_id', userId)
+        .single();
+
+    if (error || !data) {
+        return { show_online_status: true, show_last_active: true };
+    }
+
+    return {
+        show_online_status: data.show_online_status ?? true,
+        show_last_active: data.show_last_active ?? true,
     };
 }
 
@@ -132,7 +164,7 @@ export async function getUserByEmail(email: string) {
     const { data: user, error } = await supabase
         .from('User')
         .select(`
-            *,
+            id, name, email, role, category, jobTitle, image, createdAt, phoneNumber, lastActiveAt,
             privacy:user_privacy_settings(*)
         `)
         .eq('email', email)
@@ -144,21 +176,29 @@ export async function getUserByEmail(email: string) {
     const priv = Array.isArray(user.privacy) ? user.privacy[0] : user.privacy;
     const isSelfOrAdmin = isAdmin || user.id === currentUserId;
 
-    if (!isSelfOrAdmin && priv?.profile_visibility === 'none') {
-        return null;
+    if (!isSelfOrAdmin && !(await canViewVisibility(user.id, currentUserId, priv?.profile_visibility))) {
+        return {
+            id: user.id, email: "", name: "Private profile", role: "user" as const,
+            category: "Public", jobTitle: "", avatar: "", createdAt: "", isPrivate: true,
+        };
     }
 
-    const emailHidden = !isSelfOrAdmin && priv?.email_visibility === 'none';
+    const emailHidden = !isSelfOrAdmin && !(await canViewVisibility(user.id, currentUserId, priv?.email_visibility));
+    const phoneHidden = !isSelfOrAdmin && !(await canViewVisibility(user.id, currentUserId, priv?.phone_visibility));
+    const presence = calculatePresence(user.lastActiveAt, priv);
 
     return {
         id: user.id,
         email: emailHidden ? "" : (user.email || ""),
+        phoneNumber: phoneHidden ? "" : (user.phoneNumber || ""),
         name: user.name || "",
         role: user.role as "admin" | "user",
         category: (user.category as string) || "Public",
         jobTitle: user.jobTitle || "",
         avatar: user.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.email}`,
-        createdAt: new Date(user.createdAt).toISOString()
+        createdAt: new Date(user.createdAt).toISOString(),
+        online: isSelfOrAdmin || priv?.show_online_status !== false ? presence.isOnline : false,
+        lastActive: isSelfOrAdmin || priv?.show_last_active !== false ? presence.lastActive : null,
     };
 }
 
@@ -315,7 +355,7 @@ export async function getCurrentUser() {
 
     const { data: user, error } = await supabase
         .from('User')
-        .select('*')
+        .select('id, email, name, role, category, jobTitle, image, createdAt, emailNotifications')
         .eq('email', session.user.email)
         .single();
 
@@ -484,6 +524,11 @@ export async function updateCurrentUserProfile(updates: {
  */
 export async function searchUsersForMention(query: string, limit = 8) {
     try {
+        const session = await auth();
+        const actorEmail = session?.user?.email;
+        const { data: actor } = actorEmail
+            ? await supabase.from("User").select("id").eq("email", actorEmail).single()
+            : { data: null };
         let q = supabase
             .from('User')
             .select(`
@@ -506,11 +551,15 @@ export async function searchUsersForMention(query: string, limit = 8) {
             return [];
         }
 
-        return (users || [])
+        const eligible = await Promise.all((users || []).map(async (u) => ({
+            user: u,
+            allowed: privAllowsMention(u, actor?.id) && await canMention(u.id, actor?.id || ""),
+        })));
+        return eligible
+            .filter(({ allowed }) => allowed)
+            .map(({ user: u }) => u)
             .filter(u => {
                 const priv = Array.isArray(u.privacy) ? u.privacy[0] : u.privacy;
-                // Exclude users who disabled mentions or search visibility
-                if (priv?.who_can_mention === 'none') return false;
                 if (priv?.search_visibility === false) return false;
                 return true;
             })
@@ -534,3 +583,7 @@ export async function searchUsersForMention(query: string, limit = 8) {
     }
 }
 
+function privAllowsMention(user: any, actorId?: string) {
+    const priv = Array.isArray(user.privacy) ? user.privacy[0] : user.privacy;
+    return Boolean(actorId) && priv?.who_can_mention !== "none";
+}

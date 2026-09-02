@@ -9,7 +9,6 @@ import { User } from "@/types/types";
 interface ChatSidebarProps {
     conversations: ConversationItem[];
     selectedId: string | null;
-    onlineUserIds: Set<string>;
     typingUserIds: Set<string>;
     currentUserId?: string;
     onSelect: (id: string) => void;
@@ -19,7 +18,6 @@ interface ChatSidebarProps {
 export function ChatSidebar({
     conversations,
     selectedId,
-    onlineUserIds,
     typingUserIds,
     currentUserId,
     onSelect,
@@ -69,8 +67,7 @@ export function ChatSidebar({
         <div className="flex flex-col h-full bg-card border-r border-border select-none">
             {/* Header */}
             <div className="p-4 border-b border-border space-y-3">
-                <div className="flex items-center justify-between">
-                    <h2 className="text-xl font-bold text-foreground">Messages</h2>
+                <div className="flex items-center justify-end">
                     <button
                         onClick={() => setShowNewChatModal(true)}
                         className="p-2 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
@@ -99,7 +96,7 @@ export function ChatSidebar({
                     </div>
                 ) : (
                     filteredConversations.map((conv) => {
-                        const isOnline = onlineUserIds.has(conv.partnerId);
+                        const isOnline = conv.partnerIsOnline;
                         const isTyping = typingUserIds.has(conv.partnerId);
                         const isSelected = selectedId === conv.id;
 
@@ -143,6 +140,9 @@ export function ChatSidebar({
                                             <p className={`text-xs truncate ${conv.unreadCount > 0 ? "text-foreground font-semibold" : "text-muted-foreground"}`}>
                                                 {conv.lastMessage}
                                             </p>
+                                        )}
+                                        {!isTyping && conv.partnerLastActive && !isOnline && (
+                                            <span className="text-[10px] text-muted-foreground truncate">{conv.partnerLastActive}</span>
                                         )}
 
                                         {conv.unreadCount > 0 && (
@@ -196,7 +196,6 @@ export function ChatSidebar({
                                 <div className="p-6 text-center text-xs text-muted-foreground">No colleagues found</div>
                             ) : (
                                 filteredUsers.map((user) => {
-                                    const isOnline = onlineUserIds.has(user.id);
                                     return (
                                         <button
                                             key={user.id}
@@ -212,9 +211,6 @@ export function ChatSidebar({
                                                     alt={user.name}
                                                     className="w-9 h-9 rounded-full object-cover border border-border"
                                                 />
-                                                {isOnline && (
-                                                    <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-green-500 border border-card" />
-                                                )}
                                             </div>
                                             <div className="flex-1 min-w-0">
                                                 <p className="font-semibold text-xs text-foreground truncate">{user.name}</p>

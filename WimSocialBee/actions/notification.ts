@@ -50,6 +50,12 @@ async function sendEmailToUserIfEnabled(
 
             if (emailSettings) {
                 let isTypeEnabled = true;
+                const { data: securitySettings } = await supabase
+                    .from('user_security_settings')
+                    .select('*')
+                    .eq('user_id', userId)
+                    .maybeSingle();
+
                 switch (type) {
                     case 'comment':
                         isTypeEnabled = emailSettings.notify_comments ?? true;
@@ -80,15 +86,18 @@ async function sendEmailToUserIfEnabled(
                         isTypeEnabled = emailSettings.notify_ai_tools ?? true;
                         break;
                     case 'security_alert':
-                        isTypeEnabled = emailSettings.notify_security_alerts ?? true;
+                        isTypeEnabled = (securitySettings?.security_email_alerts ?? true) && (emailSettings.notify_security_alerts ?? true);
                         break;
                     case 'new_login':
-                        isTypeEnabled = emailSettings.notify_new_login ?? true;
+                        isTypeEnabled = (securitySettings?.security_email_alerts ?? true) && (securitySettings?.new_login_alerts ?? true) && (emailSettings.notify_new_login ?? true);
+                        break;
+                    case 'password_change':
+                        isTypeEnabled = securitySettings?.password_change_alerts ?? true;
                         break;
                 }
 
                 if (!isTypeEnabled) {
-                    console.log(`[EMAIL_TO_USER_SKIPPED] notify_${type} is disabled in user_email_settings for userId:`, userId);
+                    console.log(`[EMAIL_TO_USER_SKIPPED] notify_${type} is disabled in usersettings for userId:`, userId);
                     return;
                 }
             }
@@ -808,7 +817,7 @@ export async function sendPushForNewTool(tool: { name: string }) {
     try {
         const { data: users, error: uErr } = await supabase
             .from('User')
-            .select('id, role, category');
+            .select('id, role, category, pushNotifications');
 
         if (uErr || !users) {
             console.error('[PUSH_NEW_TOOL] failed to fetch users', uErr);
@@ -822,6 +831,9 @@ export async function sendPushForNewTool(tool: { name: string }) {
             try {
                 // Skip the creator
                 if (u.id === excludeUserId) continue;
+
+                const pushEnabled = typeof (u as any).pushNotifications === 'boolean' ? (u as any).pushNotifications : true;
+                if (!pushEnabled) continue;
 
                 // If user role is 'user', check category-based tool access
                 if (u.role === 'user') {
@@ -839,7 +851,7 @@ export async function sendPushForNewTool(tool: { name: string }) {
                     message: `A new AI Tool, ${tool.name}, is now available to you.`,
                     toolName: tool.name,
                 });
-                await sendFCMToUser(u.id, "tool", content);
+                await maybeSendFCMPush(u.id, null, "tool", content);
             } catch (innerErr) {
                 console.error('[PUSH_NEW_TOOL_ERROR]', innerErr, 'for user', u.id);
             }
@@ -852,7 +864,6 @@ export async function sendPushForNewTool(tool: { name: string }) {
 export async function sendEmailsForNewTool(tool: { id: string; name: string; description?: string; href?: string }) {
     try {
         // Determine eligible users based on role/category features
-        // We'll fetch all users with their id, email, role, category and emailNotifications
         const { data: users, error: uErr } = await supabase
             .from('User')
             .select('id, email, role, category, emailNotifications');
@@ -868,10 +879,6 @@ export async function sendEmailsForNewTool(tool: { id: string; name: string; des
                 // If email not present, skip
                 if (!u.email) continue;
 
-                // Default emailNotifications to true if column missing
-                const enabled = typeof (u as any).emailNotifications === 'boolean' ? (u as any).emailNotifications : true;
-                if (!enabled) continue;
-
                 // If user role is 'user', filter by category features
                 if ((u.role as any) === 'user') {
                     const category = (u.category as string) || 'Public';
@@ -883,10 +890,11 @@ export async function sendEmailsForNewTool(tool: { id: string; name: string; des
                     }
                 }
 
-                // Send email (non-blocking)
                 const subject = `New AI Tool available: ${tool.name}`;
                 const text = `${tool.description || ''}\n\nOpen: ${tool.href || `/ai-tools/${tool.id}`}`;
-                await sendEmail({ to: u.email, subject, text });
+
+                // Keep this centralized so master and granular email settings are enforced
+                await sendEmailToUserIfEnabled(u.id, subject, text, undefined, 'tool');
             } catch (errInner) {
                 console.error('[SEND_TOOL_EMAIL_ERROR]', errInner, 'for user', u?.id || u?.email);
                 // continue
@@ -894,6 +902,42 @@ export async function sendEmailsForNewTool(tool: { id: string; name: string; des
         }
     } catch (err) {
         console.error('[SEND_TOOL_EMAILS_CATCH]', err);
+    }
+}
+
+export async function sendEmailsForNewPrompt(prompt: { id: string; title: string; description?: string; href?: string }) {
+    try {
+        const { data: users, error: uErr } = await supabase
+            .from('User')
+            .select('id, email, role, category, emailNotifications');
+
+        if (uErr || !users) {
+            console.error('[SEND_PROMPT_EMAILS] failed to fetch users', uErr);
+            return;
+        }
+
+        for (const u of users) {
+            try {
+                if (!u.email) continue;
+
+                if ((u.role as any) === 'user') {
+                    const category = (u.category as string) || 'Public';
+                    const { getFeaturesForCategory } = await import('@/actions/role');
+                    const features = await getFeaturesForCategory(category);
+                    if (features && features.allowed_prompts && !features.allowed_prompts.includes(prompt.title) && !features.allowed_prompts.includes(category)) {
+                        continue;
+                    }
+                }
+
+                const subject = `New AI Prompt available: ${prompt.title}`;
+                const text = `${prompt.description || ''}\n\nOpen: ${prompt.href || `/prompts`}`;
+                await sendEmailToUserIfEnabled(u.id, subject, text, undefined, 'prompt');
+            } catch (errInner) {
+                console.error('[SEND_PROMPT_EMAIL_ERROR]', errInner, 'for user', u?.id || u?.email);
+            }
+        }
+    } catch (err) {
+        console.error('[SEND_PROMPT_EMAILS_CATCH]', err);
     }
 }
 

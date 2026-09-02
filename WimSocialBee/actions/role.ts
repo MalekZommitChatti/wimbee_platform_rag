@@ -6,6 +6,63 @@ import { revalidatePath } from "next/cache";
 
 export type CategoryFeatureKeys = 'allowed_tools' | 'allowed_prompts' | 'allowed_subcategories' | 'allowed_ask_wimbee' | 'allowed_admin_pages';
 
+const SECTION_PERMISSION_KEYS: Record<string, string> = {
+    general: 'menu',
+    menu: 'menu',
+    productivity: 'tools',
+    ai: 'tools',
+    'ai & tools': 'tools',
+    management: 'management',
+    hr: 'people',
+    people: 'people',
+    'people system': 'people',
+    recruitment: 'people',
+    csr: 'csr',
+    sales: 'sales',
+    innovation: 'innovation',
+    'innovation lab': 'innovation',
+    administration: 'admin',
+    tools: 'tools',
+};
+
+const ADMIN_PERMISSION_KEYS: Record<string, string> = {
+    dashboard: 'admin.dashboard',
+    users: 'admin.users',
+    roles: 'admin.roles',
+    groups: 'admin.groups',
+    announcements: 'admin.announcements',
+    moderation: 'admin.moderation',
+    requests: 'admin.requests',
+    settings: 'admin.settings',
+};
+
+function normalizePermissionList(value: unknown, mapping: Record<string, string>) {
+    const values = Array.isArray(value)
+        ? value
+        : typeof value === 'string'
+            ? (() => {
+                try {
+                    const parsed = JSON.parse(value);
+                    return Array.isArray(parsed) ? parsed : [];
+                } catch {
+                    return [];
+                }
+            })()
+            : [];
+
+    return [...new Set(values
+        .filter((item): item is string => typeof item === 'string')
+        .map(item => mapping[item.trim().toLowerCase()] || item.trim().toLowerCase()))];
+}
+
+function normalizeAccessPayload<T extends Record<string, unknown>>(access: T): T {
+    return {
+        ...access,
+        allowed_subcategories: normalizePermissionList(access.allowed_subcategories, SECTION_PERMISSION_KEYS),
+        allowed_admin_pages: normalizePermissionList(access.allowed_admin_pages, ADMIN_PERMISSION_KEYS),
+    };
+}
+
 export async function getCategoryAccesses() {
     const { data: categories, error } = await supabase
         .from('CategoryAccess')
@@ -21,7 +78,7 @@ export async function getCategoryAccesses() {
         throw new Error(error.message);
     }
 
-    return categories || [];
+    return (categories || []).map(category => normalizeAccessPayload(category));
 }
 
 export async function updateCategoryAccess(
@@ -63,21 +120,21 @@ export async function updateCategoryAccess(
 
     // Revalidate admin roles page so server-rendered copies are refreshed
     try { revalidatePath("/admin/roles"); } catch (e) { /* non-fatal */ }
-    return data;
+    return data ? normalizeAccessPayload(data) : data;
 }
 
 export async function getFeaturesForCategory(category: string) {
     const { data, error } = await supabase
         .from('CategoryAccess')
         .select('*')
-        .eq('category', category)
+        .ilike('category', category.trim())
         .single();
         
     if (error && error.code !== 'PGRST116') {
          console.warn(`Could not fetch permissions for category: ${category}`);
          return null;
     }
-    return data;
+    return data ? normalizeAccessPayload(data) : data;
 }
 
 /** Returns the CategoryAccess row for the currently logged-in user's category. */

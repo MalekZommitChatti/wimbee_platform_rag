@@ -3,11 +3,13 @@
 import { supabase } from "@/lib/supabase";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
+import { issueTwoFactorChallengeForUser, verifyTwoFactorChallengeForUser, enableUserTwoFactor, disableUserTwoFactor, getOptionalSecurityContext } from "@/lib/security";
+import { sendOptionalSecurityEmail } from "@/lib/security-email";
 
 // ── Privacy Settings ────────────────────────────────────────────────────────
 export interface PrivacySettings {
     profile_visibility: "public" | "connections" | "none";
-    post_visibility: "public" | "connections";
+    post_visibility: "public" | "connections" | "none";
     email_visibility: "public" | "connections" | "none";
     phone_visibility: "public" | "connections" | "none";
     connections_visibility: "public" | "connections" | "none";
@@ -161,6 +163,59 @@ export async function updateSecuritySettings(settings: Partial<SecuritySettings>
     return data;
 }
 
+export async function requestTwoFactorSetup() {
+    const userId = await resolveCurrentUserId();
+    await issueTwoFactorChallengeForUser(userId);
+    revalidatePath("/settings");
+    return { success: true };
+}
+
+export async function verifyTwoFactorSetup(code: string) {
+    const userId = await resolveCurrentUserId();
+    const normalized = (code || "").trim();
+    const result = await verifyTwoFactorChallengeForUser(userId, normalized);
+
+    if (!result.ok) {
+        const reason = result.reason === "expired" ? "The verification code has expired." :
+            result.reason === "rate-limited" ? "Too many attempts. Please try again in a few minutes." :
+                "Incorrect verification code.";
+        throw new Error(reason);
+    }
+
+    await enableUserTwoFactor(userId);
+    await sendOptionalSecurityEmail({
+      userId,
+      type: "security_alert",
+      subject: "Two-factor authentication enabled",
+      text: "Your two-factor authentication has been enabled for your Wimbee account.",
+      html: "<p>Your two-factor authentication has been enabled for your Wimbee account.</p>",
+    });
+
+    revalidatePath("/settings");
+    return { success: true };
+}
+
+export async function resendTwoFactorSetupCode() {
+    const userId = await resolveCurrentUserId();
+    await issueTwoFactorChallengeForUser(userId);
+    revalidatePath("/settings");
+    return { success: true };
+}
+
+export async function disableTwoFactorAuthentication() {
+    const userId = await resolveCurrentUserId();
+    await disableUserTwoFactor(userId);
+    await sendOptionalSecurityEmail({
+      userId,
+      type: "security_alert",
+      subject: "Two-factor authentication disabled",
+      text: "Your two-factor authentication has been disabled for your Wimbee account.",
+      html: "<p>Your two-factor authentication has been disabled for your Wimbee account.</p>",
+    });
+    revalidatePath("/settings");
+    return { success: true };
+}
+
 /** Change User Password securely */
 export async function changeUserPassword(currentPassword: string, newPassword: string) {
     const session = await auth();
@@ -187,11 +242,12 @@ export async function changeUserPassword(currentPassword: string, newPassword: s
     }
 
     // Update password in User table
+    const changedAt = new Date().toISOString();
     const { error: updateError } = await supabase
         .from('User')
         .update({
             password: newPassword,
-            updatedAt: new Date().toISOString()
+            updatedAt: changedAt
         })
         .eq('id', user.id);
 
@@ -204,9 +260,56 @@ export async function changeUserPassword(currentPassword: string, newPassword: s
         .from('user_security_settings')
         .upsert({
             user_id: user.id,
-            last_password_change: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
+            last_password_change: changedAt,
+            updated_at: changedAt,
         }, { onConflict: 'user_id' });
+
+    const { data: securitySettings, error: securitySettingsError } = await supabase
+        .from("user_security_settings")
+        .select("password_change_alerts")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+    if (securitySettingsError) {
+        console.error("[PASSWORD CHANGE] alert preference lookup failed; defaulting to enabled", {
+            userId: user.id,
+            error: securitySettingsError.message,
+        });
+    }
+
+    const shouldSendPasswordChangeAlert = securitySettingsError
+        ? true
+        : securitySettings?.password_change_alerts ?? true;
+    console.info("[PASSWORD CHANGE] alert preference evaluated", {
+        userId: user.id,
+        passwordChangeAlerts: shouldSendPasswordChangeAlert,
+    });
+
+    if (shouldSendPasswordChangeAlert) {
+        const securityContext = await getOptionalSecurityContext();
+        try {
+            await sendOptionalSecurityEmail({
+                userId: user.id,
+                type: "password_change",
+                subject: "Your Wimbee password was changed",
+                text: `Your password was changed on ${new Date(changedAt).toLocaleString()} (${securityContext.userAgent || "Unknown device"}). If this wasn't you, contact your administrator immediately.`,
+                html: `
+                    <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; background: #ffffff;">
+                        <h2 style="margin: 0 0 12px; color: #111827;">Your Wimbee password was changed</h2>
+                        <p style="margin: 0 0 12px; color: #374151;">The password for your account was successfully changed on ${new Date(changedAt).toLocaleString()}.</p>
+                        <p style="margin: 0; color: #374151;">Device: ${securityContext.userAgent || "Unknown device"}</p>
+                        <p style="margin: 0; color: #374151;">IP / session context: ${securityContext.forwardedFor || "Unavailable"}</p>
+                        <p style="margin-top: 12px; color: #4b5563;">If this change was not made by you, reset your password immediately and contact support.</p>
+                    </div>
+                `,
+            });
+        } catch (error) {
+            console.error("[PASSWORD CHANGE] alert delivery failed after successful password update", {
+                userId: user.id,
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
+    }
 
     revalidatePath("/settings");
     return { success: true };

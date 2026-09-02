@@ -222,16 +222,32 @@ export async function sendEmail(options: EmailOptions) {
             html: formattedHtml,
         });
 
-        console.log(
-            "[EMAIL] Sent:",
-            info && (info as any).messageId
-                ? (info as any).messageId
-                : info
-        );
+        console.log("[EMAIL] Sent", {
+            messageId: info.messageId || null,
+            accepted: Array.isArray(info.accepted) ? info.accepted.length : null,
+            rejected: Array.isArray(info.rejected) ? info.rejected.length : null,
+            response: typeof info.response === "string" ? info.response : null,
+        });
 
         return info;
     } catch (err) {
-        console.error("[EMAIL] sendMail error", err);
+        console.error("[EMAIL] sendMail error", {
+            message: err instanceof Error ? err.message : String(err),
+            code:
+                err &&
+                typeof err === "object" &&
+                "code" in err &&
+                typeof err.code === "string"
+                    ? err.code
+                    : null,
+            response:
+                err &&
+                typeof err === "object" &&
+                "response" in err &&
+                typeof err.response === "string"
+                    ? err.response
+                    : null,
+        });
         throw err;
     }
 }

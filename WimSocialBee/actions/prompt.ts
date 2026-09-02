@@ -10,7 +10,7 @@ export async function getPrompts() {
         .from('Prompt')
         .select(`
             *,
-            user:User(*)
+            user:User(id, name, jobTitle, image)
         `)
         .order('createdAt', { ascending: false });
 
@@ -73,6 +73,13 @@ export async function createPrompt(data: {
 
         // Notify all users about the new prompt
         await notifyAllUsers("prompt", `New AI Prompt available: ${data.title}`);
+
+        try {
+            const { sendEmailsForNewPrompt } = await import('@/actions/notification');
+            await sendEmailsForNewPrompt({ id: prompt.id, title: data.title, description: data.content, href: `/prompts` });
+        } catch (err) {
+            console.error('[PROMPT_EMAIL_SEND_ERROR]', err);
+        }
 
         revalidatePath("/prompts");
         return prompt;
@@ -185,7 +192,7 @@ export async function getPromptsByHashtag(hashtag: string): Promise<any[]> {
 
     const { data: prompts, error } = await supabase
         .from("Prompt")
-        .select(`*, user:User(*)`)
+        .select(`*, user:User(id, name, jobTitle, image)`)
         .order("createdAt", { ascending: false });
 
     if (error) throw new Error(error.message);
